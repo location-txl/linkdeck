@@ -6,6 +6,7 @@ import {
   installChromeMock,
   navigationTargetListeners,
   runtimeOnMessageListeners,
+  scriptingExecuteScript,
   scriptingRegisterContentScripts,
   scriptingUnregisterContentScripts,
   setTabs,
@@ -43,6 +44,7 @@ describe('tab group service', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -80,6 +82,17 @@ describe('tab group service', () => {
     await handleTabGroupNavigation(11, 10, false)
 
     expect(tabsGroup).not.toHaveBeenCalled()
+  })
+
+  it('injects the gesture script into all frames of already-open tabs', async () => {
+    setTabs([{ id: 10, url: 'https://source.example.com/' }])
+    await setTabGroupSettings({ enabled: true })
+    registerTabGroupService()
+
+    await vi.waitFor(() => expect(scriptingExecuteScript).toHaveBeenCalledExactlyOnceWith({
+      target: { tabId: 10, allFrames: true },
+      files: ['assets/tab-group-gesture.js'],
+    }))
   })
 
   it('removes the gesture script and stops creating groups when access is revoked', async () => {
@@ -187,11 +200,8 @@ describe('tab group service', () => {
     expect(tabsGroup).toHaveBeenCalledExactlyOnceWith({ tabIds: [10, 12], createProperties: { windowId: 3 } })
   })
 
-  it('groups a matched shortcut navigation but ignores the browser new-tab event even when it has an opener', async () => {
-    setTabs([
-      { id: 10, windowId: 3, title: '来源页面' },
-      { id: 12, windowId: 3, groupId: -1 },
-    ])
+  it('ignores the browser new-tab event even when it has an opener', async () => {
+    setTabs([{ id: 10, windowId: 3 }, { id: 11, windowId: 3 }])
     await setTabGroupSettings({ enabled: true })
     registerTabGroupService()
 
@@ -199,18 +209,43 @@ describe('tab group service', () => {
       id: 11, windowId: 3, groupId: -1, openerTabId: 10, active: true, pendingUrl: 'chrome://newtab/',
     })
     expect(tabsGroup).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { order: 'click first', delay: 100, grouped: true },
+    { order: 'navigation first', delay: 100, grouped: true },
+    { order: 'click first', delay: 501, grouped: false },
+    { order: 'navigation first', delay: 501, grouped: false },
+  ])('matches by worker receipt time ($order, $delay ms apart)', async ({ order, delay, grouped }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    setTabs([{ id: 10, windowId: 3 }, { id: 12, windowId: 3 }])
+    await setTabGroupSettings({ enabled: true })
+    registerTabGroupService()
 
     expect(navigationTargetListeners).toHaveLength(1)
+    expect(runtimeOnMessageListeners).toHaveLength(1)
     const url = 'https://target.example.com/'
-    const time = Date.now()
-    for (const listener of navigationTargetListeners) {
-      listener({ sourceTabId: 10, tabId: 12, sourceFrameId: 0, sourceProcessId: 1, timeStamp: time + 1, url })
+    const navigate = () => {
+      for (const listener of navigationTargetListeners) {
+        listener({ sourceTabId: 10, tabId: 12, sourceFrameId: 2, sourceProcessId: 1, timeStamp: Date.now() - 60_000, url })
+      }
     }
-    for (const listener of runtimeOnMessageListeners) {
-      listener({ type: LINK_GROUP_GESTURE, url, time }, { tab: { id: 10 } as chrome.tabs.Tab, frameId: 0 }, () => undefined)
+    const click = () => {
+      for (const listener of runtimeOnMessageListeners) {
+        // 保留旧版消息中的时间，验证它即使存在也不参与匹配。
+        listener({ type: LINK_GROUP_GESTURE, url, time: Date.now() }, { tab: { id: 10 } as chrome.tabs.Tab, frameId: 2 }, () => undefined)
+      }
     }
-    await vi.waitFor(() => {
+    const [first, second] = order === 'click first' ? [click, navigate] : [navigate, click]
+    first()
+    await vi.advanceTimersByTimeAsync(delay)
+    second()
+    await vi.runAllTimersAsync()
+
+    if (grouped) {
       expect(tabsGroup).toHaveBeenCalledExactlyOnceWith({ tabIds: [10, 12], createProperties: { windowId: 3 } })
-    })
+    } else {
+      expect(tabsGroup).not.toHaveBeenCalled()
+    }
   })
 })

@@ -26,7 +26,7 @@ export function registerTabGroupGestureScript(): void {
       }])
       const tabs = await chrome.tabs.query({ url: LINK_GROUP_ORIGINS })
       await Promise.all(tabs.map(({ id }) => id === undefined ? undefined : chrome.scripting.executeScript({
-        target: { tabId: id },
+        target: { tabId: id, allFrames: true },
         files: [SCRIPT_FILE],
       }).catch(() => undefined)))
     }).catch((error: unknown) => console.warn('更新链接标签组脚本失败', error))

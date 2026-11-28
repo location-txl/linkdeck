@@ -52,13 +52,14 @@ export function registerTabGroupService(): void {
   const gestures = new Set<{ key: string; time: number }>()
   const navigations = new Set<{ key: string; time: number; resolve: (matched: boolean) => void }>()
   const matches = (click: { key: string; time: number }, navigation: { key: string; time: number }) =>
-    click.key === navigation.key && click.time <= navigation.time && navigation.time - click.time <= GESTURE_WINDOW_MS
+    click.key === navigation.key && Math.abs(click.time - navigation.time) <= GESTURE_WINDOW_MS
 
+  // 两类事件都用后台接收时的单调时钟，避免跨进程时钟偏差。
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
-    const data = message as { type?: unknown; url?: unknown; time?: unknown } | null
-    if (data?.type !== LINK_GROUP_GESTURE || typeof data.url !== 'string' || typeof data.time !== 'number' ||
+    const data = message as { type?: unknown; url?: unknown } | null
+    if (data?.type !== LINK_GROUP_GESTURE || typeof data.url !== 'string' ||
       sender.tab?.id === undefined || sender.frameId === undefined) return
-    const click = { key: `${sender.tab.id}:${sender.frameId}:${data.url}`, time: data.time }
+    const click = { key: `${sender.tab.id}:${sender.frameId}:${data.url}`, time: performance.now() }
     for (const navigation of navigations) {
       if (!matches(click, navigation)) continue
       navigation.resolve(true)
@@ -70,11 +71,12 @@ export function registerTabGroupService(): void {
   })
 
   // 浏览器的「新建标签页」也可能带 openerTabId，只有页面导航才触发成组。
-  chrome.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, sourceTabId, sourceFrameId, url, timeStamp }) => {
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, sourceTabId, sourceFrameId, url }) => {
     const key = `${sourceTabId}:${sourceFrameId}:${url}`
+    const time = performance.now()
     // 导航和页面消息从不同路径送达后台，先收到任一方时等另一方。
     const gesture = new Promise<boolean>((resolve) => {
-      const navigation = { key, time: timeStamp, resolve }
+      const navigation = { key, time, resolve }
       for (const click of gestures) {
         if (!matches(click, navigation)) continue
         gestures.delete(click)

@@ -17,6 +17,6 @@ if (!(globalThis as Record<string, unknown>)[LINK_GROUP_GESTURE]) {
       (node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement) && node.hasAttribute('href'),
     )
     if (!link || !/^https?:/.test(link.href)) return
-    void chrome.runtime.sendMessage({ type: LINK_GROUP_GESTURE, url: link.href, time: Date.now() }).catch(() => undefined)
+    void chrome.runtime.sendMessage({ type: LINK_GROUP_GESTURE, url: link.href }).catch(() => undefined)
   }, { capture: true, passive: true })
 }
