@@ -59,6 +59,7 @@ export const actionSetTitle = vi.fn()
 export const tabsOnActivatedListeners = new Set<ActivatedListener>()
 export const tabsOnUpdatedListeners = new Set<UpdatedListener>()
 export const tabsOnCreatedListeners = new Set<CreatedListener>()
+export const navigationTargetListeners = new Set<(details: chrome.webNavigation.WebNavigationSourceCallbackDetails) => void>()
 export const tabsOnRemovedListeners = new Set<RemovedListener>()
 export const commandsOnCommandListeners = new Set<CommandListener>()
 export const alarmsOnAlarmListeners = new Set<AlarmListener>()
@@ -164,6 +165,7 @@ export function installChromeMock(initialSync: Store = {}) {
   tabsOnActivatedListeners.clear()
   tabsOnUpdatedListeners.clear()
   tabsOnCreatedListeners.clear()
+  navigationTargetListeners.clear()
   tabsOnRemovedListeners.clear()
   commandsOnCommandListeners.clear()
   alarmsOnAlarmListeners.clear()
@@ -284,6 +286,11 @@ export function installChromeMock(initialSync: Store = {}) {
     },
     tabGroups: {
       update: tabGroupsUpdate,
+    },
+    webNavigation: {
+      onCreatedNavigationTarget: {
+        addListener: (listener: (details: chrome.webNavigation.WebNavigationSourceCallbackDetails) => void) => navigationTargetListeners.add(listener),
+      },
     },
     history: {
       search: historySearch,

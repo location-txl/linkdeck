@@ -1,30 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { handleTabGroupCreated, registerTabGroupService } from './service'
+import { handleTabGroupNavigation, registerTabGroupService } from './service'
 import { setTabGroupSettings } from './preferences'
 import {
   installChromeMock,
+  navigationTargetListeners,
   setTabs,
   tabGroupsUpdate,
   tabsGet,
   tabsGroup,
   tabsOnCreatedListeners,
 } from '@linkdeck/test-utils'
-
-function createdTab(overrides: Partial<chrome.tabs.Tab>): chrome.tabs.Tab {
-  return {
-    active: false,
-    autoDiscardable: true,
-    discarded: false,
-    groupId: -1,
-    highlighted: false,
-    incognito: false,
-    index: 1,
-    pinned: false,
-    selected: false,
-    windowId: 3,
-    ...overrides,
-  } as chrome.tabs.Tab
-}
 
 async function emitCreated(tab: Partial<chrome.tabs.Tab>) {
   for (const listener of tabsOnCreatedListeners) listener(tab)
@@ -57,65 +42,66 @@ describe('tab group service', () => {
   })
 
   it('creates a group from the opener and names it with the opener title', async () => {
-    setTabs([{ id: 10, windowId: 3, title: '来源页面', url: 'https://source.example.com' }])
+    setTabs([
+      { id: 10, windowId: 3, title: '来源页面' },
+      { id: 11, windowId: 3, groupId: -1 },
+    ])
     await setTabGroupSettings({ enabled: true })
     tabsGroup.mockResolvedValueOnce(77)
 
-    await handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
+    await handleTabGroupNavigation(11, 10)
 
     expect(tabsGroup).toHaveBeenCalledWith({ tabIds: [10, 11], createProperties: { windowId: 3 } })
     expect(tabGroupsUpdate).toHaveBeenCalledWith(77, { title: '来源页面' })
   })
 
   it('joins the opener group without renaming it', async () => {
-    setTabs([{ id: 10, windowId: 3, groupId: 55, title: '来源页面', url: 'https://source.example.com' }])
+    setTabs([
+      { id: 10, windowId: 3, groupId: 55, title: '来源页面' },
+      { id: 11, windowId: 3, groupId: -1 },
+    ])
     await setTabGroupSettings({ enabled: true })
 
-    await handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
+    await handleTabGroupNavigation(11, 10)
 
     expect(tabsGroup).toHaveBeenCalledWith({ tabIds: [11], groupId: 55 })
     expect(tabGroupsUpdate).not.toHaveBeenCalled()
   })
 
   it('skips naming when the opener has no title', async () => {
-    setTabs([{ id: 10, windowId: 3, title: '', url: 'https://source.example.com' }])
+    setTabs([
+      { id: 10, windowId: 3, title: '' },
+      { id: 11, windowId: 3, groupId: -1 },
+    ])
     await setTabGroupSettings({ enabled: true })
     tabsGroup.mockResolvedValueOnce(77)
 
-    await handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
+    await handleTabGroupNavigation(11, 10)
 
     expect(tabsGroup).toHaveBeenCalledWith({ tabIds: [10, 11], createProperties: { windowId: 3 } })
     expect(tabGroupsUpdate).not.toHaveBeenCalled()
   })
 
   it('does nothing while the feature is disabled', async () => {
-    setTabs([{ id: 10, windowId: 3, title: '来源页面', url: 'https://source.example.com' }])
+    setTabs([
+      { id: 10, windowId: 3, title: '来源页面' },
+      { id: 11, windowId: 3, groupId: -1 },
+    ])
 
-    await handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
-
-    expect(tabsGroup).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['缺少来源标签页', createdTab({ id: 11 })],
-    ['新标签页已在组内', createdTab({ id: 11, openerTabId: 10, groupId: 5 })],
-  ])('ignores a new tab when %s', async (_label, tab) => {
-    setTabs([{ id: 10, windowId: 3, title: '来源页面', url: 'https://source.example.com' }])
-    await setTabGroupSettings({ enabled: true })
-
-    await handleTabGroupCreated(tab)
+    await handleTabGroupNavigation(11, 10)
 
     expect(tabsGroup).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['跨窗口打开', [{ id: 10, windowId: 3, title: '来源页面', url: 'https://source.example.com' }], createdTab({ id: 11, openerTabId: 10, windowId: 9 })],
-    ['来源是固定标签页', [{ id: 10, windowId: 3, pinned: true, title: '来源页面', url: 'https://source.example.com' }], createdTab({ id: 11, openerTabId: 10 })],
-  ])('ignores a new tab when %s', async (_label, openerTabs, tab) => {
-    setTabs(openerTabs)
+    ['新标签页已在组内', { id: 10, windowId: 3 }, { id: 11, windowId: 3, groupId: 5 }],
+    ['跨窗口打开', { id: 10, windowId: 3 }, { id: 11, windowId: 9 }],
+    ['来源是固定标签页', { id: 10, windowId: 3, pinned: true }, { id: 11, windowId: 3 }],
+  ])('ignores a new tab when %s', async (_label, source, target) => {
+    setTabs([source, target])
     await setTabGroupSettings({ enabled: true })
 
-    await handleTabGroupCreated(tab)
+    await handleTabGroupNavigation(target.id, source.id)
 
     expect(tabsGroup).not.toHaveBeenCalled()
   })
@@ -129,8 +115,8 @@ describe('tab group service', () => {
     useRealisticGrouping(tabs)
     await setTabGroupSettings({ enabled: true })
 
-    const first = handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
-    const second = handleTabGroupCreated(createdTab({ id: 12, openerTabId: 10 }))
+    const first = handleTabGroupNavigation(11, 10)
+    const second = handleTabGroupNavigation(12, 10)
     await Promise.all([first, second])
 
     expect(tabsGroup).toHaveBeenNthCalledWith(1, { tabIds: [10, 11], createProperties: { windowId: 3 } })
@@ -147,8 +133,8 @@ describe('tab group service', () => {
     useRealisticGrouping(tabs)
     await setTabGroupSettings({ enabled: true })
 
-    const first = handleTabGroupCreated(createdTab({ id: 11, openerTabId: 10 }))
-    const second = handleTabGroupCreated(createdTab({ id: 12, openerTabId: 11 }))
+    const first = handleTabGroupNavigation(11, 10)
+    const second = handleTabGroupNavigation(12, 11)
     await Promise.all([first, second])
 
     expect(tabsGroup).toHaveBeenNthCalledWith(1, { tabIds: [10, 11], createProperties: { windowId: 3 } })
@@ -156,19 +142,43 @@ describe('tab group service', () => {
     expect(tabs.map((tab) => tab.groupId)).toEqual([77, 77, 77])
   })
 
-  it('gives up silently when the opener tab is gone', async () => {
+  it('continues processing when a source tab is gone', async () => {
+    setTabs([
+      { id: 10, windowId: 3 },
+      { id: 11, windowId: 3 },
+      { id: 12, windowId: 3 },
+    ])
     await setTabGroupSettings({ enabled: true })
-    tabsGet.mockRejectedValueOnce(new Error('No tab with id: 10'))
-    registerTabGroupService()
+    tabsGet.mockResolvedValueOnce({ id: 11, windowId: 3 })
+    tabsGet.mockRejectedValueOnce(new Error('No tab with id: 9'))
 
-    await emitCreated(createdTab({ id: 11, openerTabId: 10 }))
+    const failed = handleTabGroupNavigation(11, 9)
+    const next = handleTabGroupNavigation(12, 10)
 
-    expect(tabsGroup).not.toHaveBeenCalled()
+    await expect(failed).rejects.toThrow('No tab with id: 9')
+    await next
+    expect(tabsGroup).toHaveBeenCalledExactlyOnceWith({ tabIds: [10, 12], createProperties: { windowId: 3 } })
   })
 
-  it('registers one onCreated listener', () => {
+  it('groups a page navigation but ignores the browser new-tab event even when it has an opener', async () => {
+    setTabs([
+      { id: 10, windowId: 3, title: '来源页面' },
+      { id: 12, windowId: 3, groupId: -1 },
+    ])
+    await setTabGroupSettings({ enabled: true })
     registerTabGroupService()
 
-    expect(tabsOnCreatedListeners).toHaveLength(1)
+    await emitCreated({
+      id: 11, windowId: 3, groupId: -1, openerTabId: 10, active: true, pendingUrl: 'chrome://newtab/',
+    })
+    expect(tabsGroup).not.toHaveBeenCalled()
+
+    expect(navigationTargetListeners).toHaveLength(1)
+    for (const listener of navigationTargetListeners) {
+      listener({ sourceTabId: 10, tabId: 12, sourceFrameId: 0, sourceProcessId: 1, timeStamp: 1, url: 'https://target.example.com/' })
+    }
+    await vi.waitFor(() => {
+      expect(tabsGroup).toHaveBeenCalledExactlyOnceWith({ tabIds: [10, 12], createProperties: { windowId: 3 } })
+    })
   })
 })

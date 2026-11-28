@@ -21,7 +21,7 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["storage", "tabs", "tabGroups", "history", "contextMenus", "activeTab", "scripting", "alarms", "search"],
+  "permissions": ["storage", "tabs", "tabGroups", "webNavigation", "history", "contextMenus", "activeTab", "scripting", "alarms", "search"],
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
