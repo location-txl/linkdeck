@@ -110,12 +110,17 @@ function normalizeTag(value: unknown): Tag | undefined {
   }
 }
 
+function isValidPinnedAt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 function isBookmark(value: unknown): value is Bookmark {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<Bookmark>
   return typeof candidate.id === 'string' && Array.isArray(candidate.tagIds) &&
     candidate.tagIds.every((tagId) => typeof tagId === 'string') &&
     typeof candidate.title === 'string' && typeof candidate.url === 'string' &&
+    (candidate.pinnedAt === undefined || isValidPinnedAt(candidate.pinnedAt)) &&
     typeof candidate.createdAt === 'number' && typeof candidate.updatedAt === 'number'
 }
 
@@ -216,8 +221,13 @@ function snapshotFromItems(allItems: StorageRecord): CollectionSnapshot | undefi
     .map(([, value]) => value as Bookmark)
     // 缺失标签不能让整条收藏消失；删除标签或并发写入时只剔除失效关联。
     .map((bookmark) => ({
-      ...bookmark,
+      id: bookmark.id,
       tagIds: orderedTagIds(bookmark.tagIds.filter((tagId) => tagIds.has(tagId)), tags),
+      title: bookmark.title,
+      url: bookmark.url,
+      ...(bookmark.pinnedAt !== undefined ? { pinnedAt: bookmark.pinnedAt } : {}),
+      createdAt: bookmark.createdAt,
+      updatedAt: bookmark.updatedAt,
     }))
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
   return { meta: { schemaVersion: 2, tags }, bookmarks }
@@ -242,6 +252,7 @@ function sameSnapshot(left: CollectionSnapshot, right: CollectionSnapshot): bool
         tagIds: [...bookmark.tagIds].sort(),
         title: bookmark.title,
         url: bookmark.url,
+        pinnedAt: bookmark.pinnedAt ?? null,
         createdAt: bookmark.createdAt,
         updatedAt: bookmark.updatedAt,
       })),
@@ -442,6 +453,33 @@ export class BookmarkRepository {
     })
   }
 
+  /** 设置收藏是否固定在新标签页；固定时分配严格递增时间戳，保证展示顺序稳定。 */
+  async setBookmarkPinned(bookmarkId: string, pinned: boolean): Promise<Bookmark> {
+    return enqueueStorageMutation(async () => {
+      const snapshot = await this.loadUnlocked()
+      const existing = snapshot.bookmarks.find((bookmark) => bookmark.id === bookmarkId)
+      if (!existing) throw new UserFacingError('找不到这个网站。')
+
+      if (pinned) {
+        if (existing.pinnedAt !== undefined) return existing
+        const pinnedAt = snapshot.bookmarks.reduce(
+          (next, item) => (item.pinnedAt !== undefined ? Math.max(next, item.pinnedAt + 1) : next),
+          Date.now(),
+        )
+        const next: Bookmark = { ...existing, pinnedAt, updatedAt: Date.now() }
+        await this.writeItems({ [bookmarkKey(bookmarkId)]: next })
+        return next
+      }
+
+      if (existing.pinnedAt === undefined) return existing
+      const { pinnedAt: removed, ...rest } = existing
+      void removed
+      const next: Bookmark = { ...rest, updatedAt: Date.now() }
+      await this.writeItems({ [bookmarkKey(bookmarkId)]: next })
+      return next
+    })
+  }
+
   async deleteBookmark(bookmarkId: string): Promise<void> {
     return enqueueStorageMutation(async () => {
       const snapshot = await this.loadUnlocked()
@@ -571,6 +609,9 @@ export class BookmarkRepository {
       const existing = byUrl.get(normalizeUrl(importedBookmark.url))
       if (existing) {
         existing.tagIds = orderedTagIds([...existing.tagIds, ...tagIds], tags)
+        if (existing.pinnedAt === undefined && importedBookmark.pinnedAt !== undefined) {
+          existing.pinnedAt = importedBookmark.pinnedAt
+        }
         existing.updatedAt = Math.max(existing.updatedAt, importedBookmark.updatedAt)
         bookmarksMerged += 1
         continue

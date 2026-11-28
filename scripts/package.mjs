@@ -24,6 +24,7 @@ execFileSync(
     'assets',
     'icons',
     'index.html',
+    'newtab.html',
     'manifest.json',
   ],
   {

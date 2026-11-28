@@ -52,6 +52,7 @@ export const permissionsOnAddedListeners = new Set<(permissions: { origins?: str
 export const permissionsOnRemovedListeners = new Set<(permissions: { origins?: string[] }) => void>()
 export const tabsSendMessage = vi.fn()
 export const runtimeSendMessage = vi.fn()
+export const searchQuery = vi.fn()
 export const actionSetBadgeText = vi.fn()
 export const actionSetBadgeBackgroundColor = vi.fn()
 export const actionSetTitle = vi.fn()
@@ -156,6 +157,7 @@ export function installChromeMock(initialSync: Store = {}) {
   permissionsOnRemovedListeners.clear()
   tabsSendMessage.mockReset()
   runtimeSendMessage.mockReset()
+  searchQuery.mockReset()
   actionSetBadgeText.mockReset()
   actionSetBadgeBackgroundColor.mockReset()
   actionSetTitle.mockReset()
@@ -208,6 +210,7 @@ export function installChromeMock(initialSync: Store = {}) {
   })
   tabsSendMessage.mockResolvedValue(undefined)
   runtimeSendMessage.mockResolvedValue({ ok: true, rule: null })
+  searchQuery.mockResolvedValue(undefined)
   actionSetBadgeText.mockResolvedValue(undefined)
   actionSetBadgeBackgroundColor.mockResolvedValue(undefined)
   actionSetTitle.mockResolvedValue(undefined)
@@ -341,6 +344,9 @@ export function installChromeMock(initialSync: Store = {}) {
         addListener: vi.fn((listener: () => void) => { runtimeOnInstalledListeners.add(listener) }),
         removeListener: vi.fn((listener: () => void) => { runtimeOnInstalledListeners.delete(listener) }),
       },
+    },
+    search: {
+      query: searchQuery,
     },
     contextMenus: {
       create: vi.fn(),

@@ -82,11 +82,15 @@ function parseBookmark(value: unknown, index: number, tagIds: Set<string>): Book
   }
 
   const url = normalizeUrl(requiredString(candidate.url, `第 ${index + 1} 个收藏的网址`))
+  const pinnedAt = candidate.pinnedAt === undefined
+    ? undefined
+    : requiredTimestamp(candidate.pinnedAt, `第 ${index + 1} 个收藏的固定时间`)
   return {
     id: requiredString(candidate.id, `第 ${index + 1} 个收藏的 ID`).trim(),
     tagIds: tags,
     title: validateBookmarkTitle(requiredString(candidate.title, `第 ${index + 1} 个收藏的名称`), url),
     url,
+    ...(pinnedAt !== undefined ? { pinnedAt } : {}),
     createdAt: requiredTimestamp(candidate.createdAt, `第 ${index + 1} 个收藏的创建时间`),
     updatedAt: requiredTimestamp(candidate.updatedAt, `第 ${index + 1} 个收藏的更新时间`),
   }

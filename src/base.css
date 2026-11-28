@@ -70,6 +70,17 @@ html[data-view="close-history"] #root {
   min-height: 100%;
 }
 
+html[data-view="newtab"],
+html[data-view="newtab"] body,
+html[data-view="newtab"] #root {
+  width: 100%;
+  min-width: 320px;
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
 body {
   background: var(--paper);
 }
