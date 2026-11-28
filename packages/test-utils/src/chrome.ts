@@ -188,7 +188,8 @@ export function installChromeMock(initialSync: Store = {}) {
   scriptingExecuteScript.mockResolvedValue([])
   let registeredScripts: chrome.scripting.RegisteredContentScript[] = []
   let grantedOrigins: string[] = []
-  scriptingGetRegisteredContentScripts.mockImplementation(async () => clone(registeredScripts))
+  scriptingGetRegisteredContentScripts.mockImplementation(async (filter?: { ids?: string[] }) =>
+    clone(filter?.ids ? registeredScripts.filter((script) => filter.ids?.includes(script.id)) : registeredScripts))
   scriptingRegisterContentScripts.mockImplementation(async (scripts: chrome.scripting.RegisteredContentScript[]) => {
     registeredScripts.push(...clone(scripts))
   })
