@@ -4,6 +4,7 @@ import { openBookmark } from '@linkdeck/shared/browser'
 import { SEARCH_ENGINES, type SearchEngineId, type SearchSuggestion } from './types'
 
 const MAX_BOOKMARK_SUGGESTIONS = 6
+const MAX_REMOTE_SUGGESTIONS = 6
 const LOCALHOST_OR_IPV4 = /^(localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?(?:[/?#].*)?$/i
 const DOMAIN_WITH_TLD = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}(?::\d{1,5})?(?:[/?#].*)?$/
 
@@ -87,17 +88,19 @@ export function matchBookmarks(
     .map(({ bookmark }) => bookmark)
 }
 
-/** 生成混合搜索建议列表（网址直达、网页搜索、LinkDeck 收藏联想）。 */
+/** 生成混合搜索建议列表（网址直达、网页搜索、搜索引擎联想词、LinkDeck 收藏联想）。 */
 export function buildSuggestions({
   query,
   engine,
   bookmarks,
   tags,
+  remoteSuggestions = [],
 }: {
   query: string
   engine: SearchEngineId
   bookmarks: Bookmark[]
   tags: Tag[]
+  remoteSuggestions?: string[]
 }): SearchSuggestion[] {
   const trimmed = query.trim()
   if (!trimmed) return []
@@ -124,7 +127,24 @@ export function buildSuggestions({
       ...bookmarkItems,
     ]
   }
-  return [webSearch, ...bookmarkItems]
+
+  const seen = new Set<string>([trimmed.toLocaleLowerCase()])
+  const remoteItems: SearchSuggestion[] = []
+  for (const raw of remoteSuggestions) {
+    const candidate = raw.trim()
+    const key = candidate.toLocaleLowerCase()
+    if (!candidate || seen.has(key)) continue
+    seen.add(key)
+    remoteItems.push({
+      kind: 'web-suggestion',
+      id: `web-suggestion:${engine}:${key}`,
+      query: candidate,
+      engine,
+    })
+    if (remoteItems.length >= MAX_REMOTE_SUGGESTIONS) break
+  }
+
+  return [webSearch, ...remoteItems, ...bookmarkItems]
 }
 
 export function engineLabel(engine: SearchEngineId): string {
@@ -142,6 +162,55 @@ export function buildSearchUrl(engine: Exclude<SearchEngineId, 'browser'>, query
       return `https://www.baidu.com/s?wd=${encoded}`
     case 'duckduckgo':
       return `https://duckduckgo.com/?q=${encoded}`
+  }
+}
+
+export function buildSuggestUrl(engine: Exclude<SearchEngineId, 'browser'>, query: string): string {
+  const encoded = encodeURIComponent(query)
+  switch (engine) {
+    case 'google':
+      return `https://suggestqueries.google.com/complete/search?client=firefox&q=${encoded}`
+    case 'bing':
+      return `https://api.bing.com/osjson.aspx?query=${encoded}`
+    case 'baidu':
+      return `https://www.baidu.com/sugrec?prod=pc&wd=${encoded}`
+    case 'duckduckgo':
+      return `https://duckduckgo.com/ac/?q=${encoded}&type=list`
+  }
+}
+
+function parseSuggestResponse(engine: Exclude<SearchEngineId, 'browser'>, payload: unknown): string[] {
+  if (engine === 'baidu') {
+    if (!payload || typeof payload !== 'object' || !('g' in payload)) return []
+    const items = (payload as { g?: unknown }).g
+    if (!Array.isArray(items)) return []
+    return items
+      .map((entry) => (entry && typeof entry === 'object' && 'q' in entry && typeof entry.q === 'string' ? entry.q : ''))
+      .filter(Boolean)
+  }
+  if (!Array.isArray(payload) || !Array.isArray(payload[1])) return []
+  return payload[1].filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+}
+
+/** 获取所选搜索引擎的远程搜索建议；`#标签`、直接网址或网络异常时静默返回空列表。 */
+export async function fetchSearchSuggestions(
+  query: string,
+  engine: SearchEngineId,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const trimmed = query.trim()
+  if (!trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed) || typeof fetch !== 'function') {
+    return []
+  }
+
+  const targetEngine = engine === 'browser' ? 'google' : engine
+  try {
+    const response = await fetch(buildSuggestUrl(targetEngine, trimmed), { signal })
+    if (!response.ok) return []
+    const payload: unknown = await response.json()
+    return parseSuggestResponse(targetEngine, payload).slice(0, MAX_REMOTE_SUGGESTIONS)
+  } catch {
+    return []
   }
 }
 

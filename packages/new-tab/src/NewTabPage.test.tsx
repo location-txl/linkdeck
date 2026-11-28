@@ -36,7 +36,10 @@ function renderNewTabPage(onOpenManager = vi.fn(), renderSettings = vi.fn(({ onC
 }
 
 describe('NewTabPage', () => {
-  beforeEach(() => installChromeMock())
+  beforeEach(() => {
+    installChromeMock()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(['', []]), { status: 200 }))
+  })
   afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
   it('renders pinned bookmarks ordered by pinnedAt and supports unpinning and pinning via modal', async () => {
@@ -129,6 +132,25 @@ describe('NewTabPage', () => {
     const vite = (await bookmarkRepository.load()).bookmarks.find((item) => item.title === 'Vite')!
     await bookmarkRepository.setBookmarkPinned(vite.id, true)
     await waitFor(() => expect(screen.getByText('Vite')).toBeInTheDocument())
+  })
+
+  it('fetches and executes remote search suggestions when typing keywords', async () => {
+    await seedBookmarks()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(['vite', ['vite config', 'vite react']]), { status: 200 }),
+    )
+    const user = userEvent.setup()
+    renderNewTabPage()
+    const searchInput = await screen.findByRole('combobox', { name: '搜索网页或收藏' })
+
+    await user.selectOptions(screen.getByRole('combobox', { name: '搜索引擎' }), 'google')
+    await user.type(searchInput, 'vite')
+
+    const listbox = await screen.findByRole('listbox', { name: '搜索建议' })
+    const suggestionButton = await within(listbox).findByRole('option', { name: 'vite config' })
+    await user.click(suggestionButton)
+
+    expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://www.google.com/search?q=vite%20config' })
   })
 
   it('opens manager and settings slots from topbar actions', async () => {

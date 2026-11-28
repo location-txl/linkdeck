@@ -246,6 +246,10 @@
   cursor: pointer;
 }
 
+.newtab-engine select:focus-visible {
+  outline: 0;
+}
+
 .newtab-search__input {
   min-width: 0;
   flex: 1;
@@ -254,6 +258,10 @@
   background: transparent;
   color: var(--nt-ink);
   font-size: 14px;
+}
+
+.newtab-search__input:focus-visible {
+  outline: 0;
 }
 
 .newtab-search__input::placeholder {
@@ -337,6 +345,10 @@
   border-radius: 8px;
   background: var(--nt-hover);
   color: var(--accent-deep);
+}
+
+.newtab-suggestion__mark--muted {
+  color: var(--nt-ink-soft);
 }
 
 .newtab-suggestion__copy {

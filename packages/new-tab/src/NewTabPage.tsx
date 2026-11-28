@@ -14,7 +14,7 @@ import {
   subscribeNewTabBackground,
   subscribeSearchEngine,
 } from './preferences'
-import { buildSuggestions, engineLabel, openDestinationUrl, runWebSearch } from './search'
+import { buildSuggestions, engineLabel, fetchSearchSuggestions, openDestinationUrl, resolveDirectUrl, runWebSearch } from './search'
 import {
   DEFAULT_NEW_TAB_BACKGROUND,
   SEARCH_ENGINES,
@@ -49,6 +49,8 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [engine, setEngineState] = useState<SearchEngineId>('browser')
   const [background, setBackgroundState] = useState<NewTabBackground>(DEFAULT_NEW_TAB_BACKGROUND)
   const [query, setQuery] = useState('')
+  const [composing, setComposing] = useState(false)
+  const [remoteSuggestions, setRemoteSuggestions] = useState<string[]>([])
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
@@ -101,6 +103,27 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     }
   }, [])
 
+  useEffect(() => {
+    if (composing) return
+    const trimmed = query.trim()
+    if (!trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed)) {
+      setRemoteSuggestions([])
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void fetchSearchSuggestions(trimmed, engine, controller.signal).then((items) => {
+        if (!controller.signal.aborted) setRemoteSuggestions(items)
+      })
+    }, 160)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [composing, engine, query])
+
   const suggestions = useMemo(() => {
     if (!snapshot) return []
     return buildSuggestions({
@@ -108,12 +131,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       engine,
       bookmarks: snapshot.bookmarks,
       tags: snapshot.meta.tags,
+      remoteSuggestions,
     })
-  }, [engine, query, snapshot])
+  }, [engine, query, remoteSuggestions, snapshot])
 
   useEffect(() => {
     setActiveIndex(0)
-  }, [suggestions])
+  }, [engine, query])
+
+  useEffect(() => {
+    setActiveIndex((current) => Math.min(current, Math.max(0, suggestions.length - 1)))
+  }, [suggestions.length])
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -163,7 +191,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const executeSuggestion = useCallback(async (suggestion: SearchSuggestion, backgroundTab: boolean) => {
     setError(undefined)
     try {
-      if (suggestion.kind === 'web-search') {
+      if (suggestion.kind === 'web-search' || suggestion.kind === 'web-suggestion') {
         await runWebSearch(suggestion.query, suggestion.engine, backgroundTab)
         return
       }
@@ -176,6 +204,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
 
   const handleEngineChange = (next: SearchEngineId) => {
     setEngineState(next)
+    setRemoteSuggestions([])
     void setSearchEngine(next).catch((caught) => setError(errorMessage(caught)))
   }
 
@@ -321,6 +350,8 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
               onFocus={() => {
                 if (query.trim()) setDropdownOpen(true)
               }}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
               onChange={(event) => {
                 const next = event.target.value
                 setQuery(next)
@@ -384,6 +415,16 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
                             <strong>使用 {engineLabel(suggestion.engine)} 搜索 “{suggestion.query}”</strong>
                           </span>
                           <kbd className="newtab-suggestion__enter">Enter</kbd>
+                        </>
+                      )}
+                      {suggestion.kind === 'web-suggestion' && (
+                        <>
+                          <span className="newtab-suggestion__mark newtab-suggestion__mark--muted">
+                            <Icon name="search" size={14} />
+                          </span>
+                          <span className="newtab-suggestion__copy">
+                            <strong>{suggestion.query}</strong>
+                          </span>
                         </>
                       )}
                       {suggestion.kind === 'bookmark' && (

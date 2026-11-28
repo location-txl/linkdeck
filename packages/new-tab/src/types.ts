@@ -56,4 +56,5 @@ export const STORAGE_KEYS = {
 export type SearchSuggestion =
   | { kind: 'url'; id: string; url: string; display: string }
   | { kind: 'web-search'; id: string; query: string; engine: SearchEngineId }
+  | { kind: 'web-suggestion'; id: string; query: string; engine: SearchEngineId }
   | { kind: 'bookmark'; id: string; bookmark: Bookmark }

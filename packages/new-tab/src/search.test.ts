@@ -3,7 +3,9 @@ import type { Bookmark, Tag } from '@linkdeck/bookmarks'
 import { installChromeMock, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
 import {
   buildSearchUrl,
+  buildSuggestUrl,
   buildSuggestions,
+  fetchSearchSuggestions,
   matchBookmarks,
   openDestinationUrl,
   resolveDirectUrl,
@@ -53,15 +55,69 @@ describe('new-tab search helpers', () => {
     expect(matchBookmarks(bookmarks, tags, '#')).toEqual([])
   })
 
-  it('orders hybrid suggestions for keywords, direct URLs, and #tag queries', () => {
-    const keywordSuggestions = buildSuggestions({ query: 'git', engine: 'browser', bookmarks, tags })
-    expect(keywordSuggestions.map((item) => item.kind)).toEqual(['web-search', 'bookmark', 'bookmark', 'bookmark'])
+  it('orders hybrid suggestions for keywords, remote suggestions, direct URLs, and #tag queries', () => {
+    const keywordSuggestions = buildSuggestions({
+      query: 'git',
+      engine: 'browser',
+      bookmarks,
+      tags,
+      remoteSuggestions: ['git', 'GitHub Actions', 'github actions', 'git rebase'],
+    })
+    expect(keywordSuggestions.map((item) => item.kind)).toEqual([
+      'web-search',
+      'web-suggestion',
+      'web-suggestion',
+      'bookmark',
+      'bookmark',
+      'bookmark',
+    ])
+    expect(keywordSuggestions.filter((item) => item.kind === 'web-suggestion').map((item) => item.query)).toEqual([
+      'GitHub Actions',
+      'git rebase',
+    ])
 
-    const urlSuggestions = buildSuggestions({ query: 'github.com', engine: 'google', bookmarks, tags })
+    const urlSuggestions = buildSuggestions({
+      query: 'github.com',
+      engine: 'google',
+      bookmarks,
+      tags,
+      remoteSuggestions: ['github.com login'],
+    })
     expect(urlSuggestions.map((item) => item.kind)).toEqual(['url', 'web-search', 'bookmark'])
 
-    const tagSuggestions = buildSuggestions({ query: '#工作', engine: 'bing', bookmarks, tags })
+    const tagSuggestions = buildSuggestions({
+      query: '#工作',
+      engine: 'bing',
+      bookmarks,
+      tags,
+      remoteSuggestions: ['工作流'],
+    })
     expect(tagSuggestions.map((item) => item.kind)).toEqual(['bookmark', 'bookmark', 'web-search'])
+  })
+
+  it('fetches and parses remote search suggestions per engine and degrades silently on errors', async () => {
+    expect(buildSuggestUrl('google', 'a b')).toBe('https://suggestqueries.google.com/complete/search?client=firefox&q=a%20b')
+    expect(buildSuggestUrl('bing', 'a b')).toBe('https://api.bing.com/osjson.aspx?query=a%20b')
+    expect(buildSuggestUrl('baidu', 'a b')).toBe('https://www.baidu.com/sugrec?prod=pc&wd=a%20b')
+    expect(buildSuggestUrl('duckduckgo', 'a b')).toBe('https://duckduckgo.com/ac/?q=a%20b&type=list')
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    expect(await fetchSearchSuggestions('#开发', 'google')).toEqual([])
+    expect(await fetchSearchSuggestions('github.com', 'google')).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(['react', ['react hooks', 'react router']]), { status: 200 }))
+    expect(await fetchSearchSuggestions('react', 'browser')).toEqual(['react hooks', 'react router'])
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://suggestqueries.google.com/complete/search?client=firefox&q=react',
+      { signal: undefined },
+    )
+
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ g: [{ q: '百度地图' }, { q: '百度翻译' }] }), { status: 200 }))
+    expect(await fetchSearchSuggestions('百度', 'baidu')).toEqual(['百度地图', '百度翻译'])
+
+    fetchMock.mockRejectedValueOnce(new Error('network error'))
+    expect(await fetchSearchSuggestions('react', 'google')).toEqual([])
   })
 
   it('builds search URLs and routes web search or URL navigation to current or background tabs', async () => {
