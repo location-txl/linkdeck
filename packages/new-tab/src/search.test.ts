@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bookmark, Tag } from '@linkdeck/bookmarks'
-import { installChromeMock, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
+import { installChromeMock, searchQuery, tabsCreate, tabsRemove, tabsUpdate } from '@linkdeck/test-utils'
 import {
   buildSearchUrl,
   buildSuggestUrl,
@@ -129,13 +129,24 @@ describe('new-tab search helpers', () => {
     await runWebSearch('LinkDeck', 'browser', false)
     expect(searchQuery).toHaveBeenCalledWith({ text: 'LinkDeck', disposition: 'CURRENT_TAB' })
 
+    tabsCreate.mockResolvedValueOnce({ id: 42 })
     await runWebSearch('LinkDeck', 'browser', true)
-    expect(searchQuery).toHaveBeenLastCalledWith({ text: 'LinkDeck', disposition: 'NEW_TAB' })
+    expect(tabsCreate).toHaveBeenCalledWith({ active: false, url: 'about:blank' })
+    expect(searchQuery).toHaveBeenLastCalledWith({ text: 'LinkDeck', tabId: 42 })
 
     await runWebSearch('LinkDeck', 'baidu', false)
     expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://www.baidu.com/s?wd=LinkDeck' })
 
     await openDestinationUrl('https://github.com/', true)
     expect(tabsCreate).toHaveBeenCalledWith({ url: 'https://github.com/', active: false })
+  })
+
+  it('closes the empty background tab when the default search fails', async () => {
+    const failure = new Error('Missing default search provider.')
+    tabsCreate.mockResolvedValueOnce({ id: 42 })
+    searchQuery.mockRejectedValueOnce(failure)
+
+    await expect(runWebSearch('LinkDeck', 'browser', true)).rejects.toBe(failure)
+    expect(tabsRemove).toHaveBeenCalledWith(42)
   })
 })

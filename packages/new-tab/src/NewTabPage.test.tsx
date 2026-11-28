@@ -65,6 +65,19 @@ describe('NewTabPage', () => {
     })
   })
 
+  it('shows an error and keeps the tile pinned when unpinning fails', async () => {
+    await seedBookmarks()
+    vi.spyOn(bookmarkRepository, 'setBookmarkPinned').mockRejectedValueOnce(new Error('存储写入失败'))
+    const user = userEvent.setup()
+    renderNewTabPage()
+
+    const unpin = await screen.findByRole('button', { name: '取消固定 Linear' })
+    await user.click(unpin)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('存储写入失败')
+    expect(unpin).toBeInTheDocument()
+  })
+
   it('supports hybrid search, keyboard navigation, IME composition guard, and engine persistence', async () => {
     await seedBookmarks()
     const user = userEvent.setup()
@@ -90,8 +103,14 @@ describe('NewTabPage', () => {
     await user.selectOptions(engineSelect, 'browser')
     await user.clear(searchInput)
     await user.type(searchInput, 'vite')
+    tabsCreate.mockResolvedValueOnce({ id: 42 })
     fireEvent.keyDown(searchInput, { key: 'Enter', metaKey: true })
-    await waitFor(() => expect(searchQuery).toHaveBeenCalledWith({ text: 'vite', disposition: 'NEW_TAB' }))
+    await waitFor(() => expect(searchQuery).toHaveBeenCalledWith({ text: 'vite', tabId: 42 }))
+    expect(tabsCreate).toHaveBeenCalledWith({ active: false, url: 'about:blank' })
+
+    tabsCreate.mockResolvedValueOnce({ id: 43 })
+    fireEvent.click(screen.getByRole('option', { name: /搜索 “vite”/ }), { ctrlKey: true })
+    await waitFor(() => expect(searchQuery).toHaveBeenCalledWith({ text: 'vite', tabId: 43 }))
 
     await user.clear(searchInput)
     await user.type(searchInput, 'localhost:3000')
@@ -101,7 +120,7 @@ describe('NewTabPage', () => {
 
     await user.clear(searchInput)
     await user.keyboard('{Escape}')
-    expect(tabsCreate).not.toHaveBeenCalled()
+    expect(tabsCreate).toHaveBeenCalledTimes(2)
   })
 
   it('switches preset backgrounds, validates local wallpaper uploads, and reacts to sync changes', async () => {

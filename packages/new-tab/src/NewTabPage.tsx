@@ -533,7 +533,10 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
                     type="button"
                     aria-label={`取消固定 ${bookmark.title}`}
                     title="取消固定"
-                    onClick={() => void togglePin(bookmark)}
+                    onClick={() => {
+                      setError(undefined)
+                      void togglePin(bookmark).catch((caught) => setError(errorMessage(caught)))
+                    }}
                   >
                     <Icon name="close" size={11} />
                   </button>

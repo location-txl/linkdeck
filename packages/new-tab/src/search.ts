@@ -230,10 +230,18 @@ export async function openDestinationUrl(url: string, background = false): Promi
 /** 执行网页搜索；`browser` 模式使用浏览器默认搜索引擎。 */
 export async function runWebSearch(query: string, engine: SearchEngineId, background = false): Promise<void> {
   if (engine === 'browser' && typeof chrome !== 'undefined' && chrome.search?.query) {
-    await chrome.search.query({
-      text: query,
-      disposition: background ? 'NEW_TAB' : 'CURRENT_TAB',
-    })
+    if (background) {
+      const { id: tabId } = await chrome.tabs.create({ active: false, url: 'about:blank' })
+      if (tabId === undefined) throw new Error('无法打开后台搜索标签页。')
+      try {
+        await chrome.search.query({ text: query, tabId })
+      } catch (error) {
+        await chrome.tabs.remove(tabId).catch(() => {})
+        throw error
+      }
+    } else {
+      await chrome.search.query({ text: query, disposition: 'CURRENT_TAB' })
+    }
     return
   }
   const targetEngine = engine === 'browser' ? 'google' : engine
