@@ -173,6 +173,48 @@ describe('NewTabPage', () => {
     expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://www.google.com/search?q=vite%20config' })
   })
 
+  it('keeps the selected bookmark when remote suggestions arrive', async () => {
+    await seedBookmarks()
+    let resolveResponse!: (response: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise((resolve) => {
+      resolveResponse = resolve
+    }))
+    renderNewTabPage()
+    await screen.findByRole('list')
+    const searchInput = screen.getByRole('combobox', { name: '搜索网页或收藏' })
+
+    fireEvent.change(searchInput, { target: { value: 'git' } })
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+    const bookmark = screen.getByRole('option', { name: /^GitHub/ })
+    expect(bookmark).toHaveAttribute('aria-selected', 'true')
+
+    resolveResponse(new Response(JSON.stringify(['git', ['git tutorial']]), { status: 200 }))
+    await screen.findByRole('option', { name: 'git tutorial' })
+
+    expect(bookmark).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
+    expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://github.com/' })
+  })
+
+  it('removes remote suggestions from the previous keyword as soon as the query changes', async () => {
+    await seedBookmarks()
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify(['react', ['react hooks']]), { status: 200 }),
+    )
+    renderNewTabPage()
+    await screen.findByRole('list')
+    const searchInput = screen.getByRole('combobox', { name: '搜索网页或收藏' })
+
+    fireEvent.change(searchInput, { target: { value: 'react' } })
+    const previousSuggestion = await screen.findByRole('option', { name: 'react hooks' })
+
+    fireEvent.change(searchInput, { target: { value: 'python' } })
+    expect(previousSuggestion).not.toBeInTheDocument()
+    fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
+    expect(searchQuery).toHaveBeenCalledWith({ text: 'python', disposition: 'CURRENT_TAB' })
+  })
+
   it('opens manager and settings slots from topbar actions', async () => {
     await seedBookmarks()
     const onOpenManager = vi.fn()

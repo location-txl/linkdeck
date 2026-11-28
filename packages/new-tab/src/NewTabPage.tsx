@@ -59,9 +59,13 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [bingRefreshing, setBingRefreshing] = useState(false)
   const [query, setQuery] = useState('')
   const [composing, setComposing] = useState(false)
-  const [remoteSuggestions, setRemoteSuggestions] = useState<string[]>([])
+  const [remoteResult, setRemoteResult] = useState<{
+    query: string
+    engine: SearchEngineId
+    items: string[]
+  } | null>(null)
   const [dropdownOpen, setDropdownOpen] = useState(false)
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const [backgroundOpen, setBackgroundOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -133,14 +137,14 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     if (composing) return
     const trimmed = query.trim()
     if (!trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed)) {
-      setRemoteSuggestions([])
+      setRemoteResult(null)
       return
     }
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       void fetchSearchSuggestions(trimmed, engine, controller.signal).then((items) => {
-        if (!controller.signal.aborted) setRemoteSuggestions(items)
+        if (!controller.signal.aborted) setRemoteResult({ query, engine, items })
       })
     }, 160)
 
@@ -157,17 +161,16 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       engine,
       bookmarks: snapshot.bookmarks,
       tags: snapshot.meta.tags,
-      remoteSuggestions,
+      remoteSuggestions: remoteResult?.query === query && remoteResult.engine === engine
+        ? remoteResult.items
+        : undefined,
     })
-  }, [engine, query, remoteSuggestions, snapshot])
+  }, [engine, query, remoteResult, snapshot])
+  const activeIndex = Math.max(0, suggestions.findIndex((item) => item.id === activeSuggestionId))
 
   useEffect(() => {
-    setActiveIndex(0)
+    setActiveSuggestionId(null)
   }, [engine, query])
-
-  useEffect(() => {
-    setActiveIndex((current) => Math.min(current, Math.max(0, suggestions.length - 1)))
-  }, [suggestions.length])
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -230,7 +233,6 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
 
   const handleEngineChange = (next: SearchEngineId) => {
     setEngineState(next)
-    setRemoteSuggestions([])
     void setSearchEngine(next).catch((caught) => setError(errorMessage(caught)))
   }
 
@@ -272,18 +274,13 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
 
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (suggestions.length === 0) return
       event.preventDefault()
       setDropdownOpen(true)
-      setActiveIndex((current) => (current + 1) % suggestions.length)
-      return
-    }
-    if (event.key === 'ArrowUp') {
-      if (suggestions.length === 0) return
-      event.preventDefault()
-      setDropdownOpen(true)
-      setActiveIndex((current) => (current - 1 + suggestions.length) % suggestions.length)
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = (activeIndex + direction + suggestions.length) % suggestions.length
+      setActiveSuggestionId(suggestions[nextIndex].id)
       return
     }
     if (event.key === 'Escape') {
@@ -301,8 +298,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     if (event.key === 'Enter') {
       if (suggestions.length === 0) return
       event.preventDefault()
-      const selected = suggestions[activeIndex] ?? suggestions[0]
-      if (selected) void executeSuggestion(selected, event.metaKey || event.ctrlKey)
+      void executeSuggestion(suggestions[activeIndex], event.metaKey || event.ctrlKey)
     }
   }
 
@@ -456,7 +452,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
                       role="option"
                       aria-selected={active}
                       className={`newtab-suggestion ${active ? 'newtab-suggestion--active' : ''}`}
-                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseEnter={() => setActiveSuggestionId(suggestion.id)}
                       onClick={(event) => void executeSuggestion(suggestion, event.metaKey || event.ctrlKey)}
                     >
                       {suggestion.kind === 'url' && (
