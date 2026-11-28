@@ -1,0 +1,27 @@
+{
+  "name": "@linkdeck/new-tab",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/types.ts",
+    "./preferences": "./src/preferences.ts",
+    "./search": "./src/search.ts",
+    "./page": "./src/NewTabPage.tsx",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@linkdeck/bookmarks": "workspace:*",
+    "@linkdeck/shared": "workspace:*",
+    "@linkdeck/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.8"
+  },
+  "devDependencies": {
+    "@linkdeck/test-utils": "workspace:*",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "vitest": "^4.1.11"
+  }
+}

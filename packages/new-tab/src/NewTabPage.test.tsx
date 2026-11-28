@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
+import { installChromeMock, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
+import { NewTabPage } from './NewTabPage'
+import { getNewTabBackground, getSearchEngine } from './preferences'
+
+async function seedBookmarks() {
+  await bookmarkRepository.importSnapshot({
+    meta: {
+      schemaVersion: 2,
+      tags: [
+        { id: 'work', name: '工作', pinned: true, createdAt: 1, updatedAt: 1 },
+        { id: 'dev', name: '开发', pinned: false, createdAt: 2, updatedAt: 2 },
+      ],
+    },
+    bookmarks: [
+      { id: 'linear', tagIds: ['work'], title: 'Linear', url: 'https://linear.app/', pinnedAt: 20, createdAt: 100, updatedAt: 100 },
+      { id: 'gh', tagIds: ['work', 'dev'], title: 'GitHub', url: 'https://github.com/', pinnedAt: 10, createdAt: 200, updatedAt: 200 },
+      { id: 'mdn', tagIds: ['dev'], title: 'MDN Web Docs', url: 'https://developer.mozilla.org/', createdAt: 300, updatedAt: 300 },
+    ],
+  }, 'replace')
+}
+
+function renderNewTabPage(onOpenManager = vi.fn(), renderSettings = vi.fn(({ onClose }: { onClose: () => void }) => (
+  <div role="dialog" aria-label="设置"><button type="button" onClick={onClose}>关闭设置</button></div>
+))) {
+  return render(
+    <NewTabPage
+      syncStatus={<span>已同步</span>}
+      onOpenManager={onOpenManager}
+      renderSettings={renderSettings}
+    />,
+  )
+}
+
+describe('NewTabPage', () => {
+  beforeEach(() => installChromeMock())
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('renders pinned bookmarks ordered by pinnedAt and supports unpinning and pinning via modal', async () => {
+    await seedBookmarks()
+    const user = userEvent.setup()
+    renderNewTabPage()
+
+    const list = await screen.findByRole('list')
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['GitHub', 'Linear'])
+
+    await user.click(screen.getByRole('button', { name: '取消固定 Linear' }))
+    await waitFor(() => expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(1))
+
+    await user.click(screen.getByRole('button', { name: '添加固定收藏' }))
+    const dialog = await screen.findByRole('dialog', { name: '管理固定收藏' })
+    await user.click(within(dialog).getByRole('button', { name: '固定 MDN Web Docs' }))
+    await user.click(within(dialog).getByRole('button', { name: '完成' }))
+
+    await waitFor(() => {
+      const titles = within(screen.getByRole('list')).getAllByRole('listitem').map((item) => item.textContent)
+      expect(titles).toEqual(['GitHub', 'MDN Web Docs'])
+    })
+  })
+
+  it('supports hybrid search, keyboard navigation, IME composition guard, and engine persistence', async () => {
+    await seedBookmarks()
+    const user = userEvent.setup()
+    renderNewTabPage()
+    const searchInput = await screen.findByRole('combobox', { name: '搜索网页或收藏' })
+
+    const engineSelect = screen.getByRole('combobox', { name: '搜索引擎' })
+    await user.selectOptions(engineSelect, 'baidu')
+    await waitFor(async () => expect(await getSearchEngine()).toBe('baidu'))
+
+    await user.type(searchInput, 'git')
+    const listbox = await screen.findByRole('listbox', { name: '搜索建议' })
+    expect(within(listbox).getByText('使用 百度 搜索 “git”')).toBeInTheDocument()
+    expect(within(listbox).getByText('GitHub')).toBeInTheDocument()
+
+    // IME 组合态按 Enter 不应提前触发导航或搜索。
+    fireEvent.keyDown(searchInput, { key: 'Enter', isComposing: true })
+    expect(tabsUpdate).not.toHaveBeenCalled()
+
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://github.com/' })
+
+    await user.selectOptions(engineSelect, 'browser')
+    await user.clear(searchInput)
+    await user.type(searchInput, 'vite')
+    fireEvent.keyDown(searchInput, { key: 'Enter', metaKey: true })
+    await waitFor(() => expect(searchQuery).toHaveBeenCalledWith({ text: 'vite', disposition: 'NEW_TAB' }))
+
+    await user.clear(searchInput)
+    await user.type(searchInput, 'localhost:3000')
+    expect(await screen.findByText('访问 localhost:3000')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    await user.clear(searchInput)
+    await user.keyboard('{Escape}')
+    expect(tabsCreate).not.toHaveBeenCalled()
+  })
+
+  it('switches preset backgrounds, validates local wallpaper uploads, and reacts to sync changes', async () => {
+    await seedBookmarks()
+    const user = userEvent.setup()
+    renderNewTabPage()
+    await screen.findByRole('list')
+
+    await user.click(screen.getByRole('button', { name: '背景设置' }))
+    const dialog = await screen.findByRole('dialog', { name: '背景设置' })
+    await user.click(within(dialog).getByRole('button', { name: /暖沙晨曦/ }))
+    await waitFor(async () => expect(await getNewTabBackground()).toEqual({ kind: 'preset', preset: 'mesh-warm' }))
+
+    const fileInput = within(dialog).getByLabelText('选择本地壁纸图片')
+    const oversized = new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' })
+    await user.upload(fileInput, oversized)
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('不能超过 4 MB')
+
+    const validImage = new File([new Uint8Array([1, 2, 3])], 'wall.png', { type: 'image/png' })
+    await user.upload(fileInput, validImage)
+    await waitFor(async () => expect((await getNewTabBackground()).kind).toBe('custom'))
+    expect(document.querySelector('main.newtab')).toHaveAttribute('data-bg', 'custom')
+
+    await user.click(within(dialog).getByRole('button', { name: '移除壁纸' }))
+    await waitFor(() => expect(document.querySelector('main.newtab')).toHaveAttribute('data-bg', 'mesh-aurora'))
+    await user.click(within(dialog).getByRole('button', { name: '完成' }))
+
+    await bookmarkRepository.createBookmark({ title: 'Vite', url: 'https://vite.dev/', tagIds: [], newTagNames: [] })
+    const vite = (await bookmarkRepository.load()).bookmarks.find((item) => item.title === 'Vite')!
+    await bookmarkRepository.setBookmarkPinned(vite.id, true)
+    await waitFor(() => expect(screen.getByText('Vite')).toBeInTheDocument())
+  })
+
+  it('opens manager and settings slots from topbar actions', async () => {
+    await seedBookmarks()
+    const onOpenManager = vi.fn()
+    const user = userEvent.setup()
+    renderNewTabPage(onOpenManager)
+    await screen.findByRole('list')
+
+    await user.click(screen.getByRole('button', { name: '全屏管理' }))
+    expect(onOpenManager).toHaveBeenCalledOnce()
+
+    await user.click(screen.getByRole('button', { name: '设置' }))
+    expect(await screen.findByRole('dialog', { name: '设置' })).toBeInTheDocument()
+  })
+})

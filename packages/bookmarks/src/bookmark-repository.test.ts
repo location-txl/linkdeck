@@ -361,4 +361,51 @@ describe('BookmarkRepository', () => {
     await expect(repository.createBookmark({ title: 'GitHub', url: 'https://github.com', tagIds: [], newTagNames: [] }))
       .rejects.toThrow('浏览器同步存储空间不足')
   })
+
+  it('pins and unpins bookmarks with strictly increasing pinnedAt timestamps and keeps pin state across edits', async () => {
+    const work = await repository.createTag('工作')
+    const first = (await repository.createBookmark({ title: 'GitHub', url: 'https://github.com', tagIds: [work.id], newTagNames: [] })).bookmark
+    const second = (await repository.createBookmark({ title: 'Linear', url: 'https://linear.app', tagIds: [], newTagNames: [] })).bookmark
+
+    const dateNow = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    const pinnedFirst = await repository.setBookmarkPinned(first.id, true)
+    const pinnedSecond = await repository.setBookmarkPinned(second.id, true)
+    expect(pinnedFirst.pinnedAt).toBe(1_000)
+    expect(pinnedSecond.pinnedAt).toBe(1_001)
+
+    await repository.updateBookmark(first.id, { title: 'GitHub Home', url: 'https://github.com/', tagIds: [work.id], newTagNames: [] })
+    await repository.deleteTag(work.id)
+    const afterEdits = (await repository.load()).bookmarks.find((item) => item.id === first.id)
+    expect(afterEdits?.pinnedAt).toBe(1_000)
+
+    const unpinnedFirst = await repository.setBookmarkPinned(first.id, false)
+    expect(unpinnedFirst).not.toHaveProperty('pinnedAt')
+    expect((await repository.load()).bookmarks.find((item) => item.id === first.id)).not.toHaveProperty('pinnedAt')
+    dateNow.mockRestore()
+
+    await expect(repository.setBookmarkPinned('missing-id', true)).rejects.toThrow('找不到这个网站')
+  })
+
+  it('preserves pinnedAt during merge import and ignores bookmark items with invalid pinnedAt', async () => {
+    await repository.createBookmark({ title: 'GitHub', url: 'https://github.com/', tagIds: [], newTagNames: [] })
+    await repository.importSnapshot({
+      meta: { schemaVersion: 2, tags: [] },
+      bookmarks: [
+        { id: 'remote-gh', tagIds: [], title: 'GitHub', url: 'https://github.com/', pinnedAt: 500, createdAt: 1, updatedAt: 2 },
+        { id: 'remote-mdn', tagIds: [], title: 'MDN', url: 'https://developer.mozilla.org/', pinnedAt: 600, createdAt: 3, updatedAt: 4 },
+      ],
+    }, 'merge')
+
+    const loaded = await repository.load()
+    expect(loaded.bookmarks.find((item) => item.url === 'https://github.com/')?.pinnedAt).toBe(500)
+    expect(loaded.bookmarks.find((item) => item.url === 'https://developer.mozilla.org/')?.pinnedAt).toBe(600)
+
+    installChromeMock({
+      [STORAGE_KEYS.meta]: { schemaVersion: 2, tags: [] },
+      [`${STORAGE_KEYS.bookmarkPrefix}valid`]: { id: 'valid', tagIds: [], title: 'Valid', url: 'https://valid.example/', createdAt: 1, updatedAt: 1 },
+      [`${STORAGE_KEYS.bookmarkPrefix}invalid`]: { id: 'invalid', tagIds: [], title: 'Invalid', url: 'https://invalid.example/', pinnedAt: -5, createdAt: 2, updatedAt: 2 },
+    })
+    const safeRepo = new BookmarkRepository()
+    expect((await safeRepo.load()).bookmarks.map((item) => item.id)).toEqual(['valid'])
+  })
 })

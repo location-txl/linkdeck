@@ -81,7 +81,33 @@ function sameBookmarkContent(left: MergeEntity<Bookmark>, right: MergeEntity<Boo
 function sameBookmark(left: MergeEntity<Bookmark>, right: MergeEntity<Bookmark>): boolean {
   if (!sameBookmarkContent(left, right)) return false
   return JSON.stringify([...left!.tagIds].sort()) === JSON.stringify([...right!.tagIds].sort()) &&
+    left!.pinnedAt === right!.pinnedAt &&
     left!.updatedAt === right!.updatedAt
+}
+
+function withPinnedAt(bookmark: Bookmark, pinnedAt: number | undefined): Bookmark {
+  if (pinnedAt === undefined) {
+    const { pinnedAt: removed, ...rest } = bookmark
+    void removed
+    return rest
+  }
+  return { ...bookmark, pinnedAt }
+}
+
+function mergePinnedAt(
+  baseVal: number | undefined,
+  localVal: number | undefined,
+  remoteVal: number | undefined,
+  title: string,
+  conflicts: string[],
+  choice?: ConflictChoice,
+): number | undefined {
+  if (localVal === remoteVal) return localVal
+  if (localVal === baseVal) return remoteVal
+  if (remoteVal === baseVal) return localVal
+  if (localVal !== undefined && remoteVal !== undefined) return Math.min(localVal, remoteVal)
+  conflicts.push(`收藏“${title}”的新标签页固定状态被两端以不同方式修改。`)
+  return choice === 'remote' ? remoteVal : localVal
 }
 
 function chooseEntity<T>(
@@ -280,11 +306,11 @@ function mergeBookmark(
       conflicts.push(`网址“${local.title}”被两端以不同内容新增。`)
       return choice === 'remote' ? remote : local
     }
-    return {
+    return withPinnedAt({
       ...local,
       tagIds: mergeTagMembership([], local.tagIds, remote.tagIds),
       updatedAt: Math.max(local.updatedAt, remote.updatedAt),
-    }
+    }, mergePinnedAt(undefined, local.pinnedAt, remote.pinnedAt, local.title, conflicts, choice))
   }
 
   if (!local || !remote) {
@@ -305,11 +331,12 @@ function mergeBookmark(
     choice,
   )!
   const tagIds = mergeTagMembership(base.tagIds, local.tagIds, remote.tagIds)
-  return {
+  const pinnedAt = mergePinnedAt(base.pinnedAt, local.pinnedAt, remote.pinnedAt, content.title, conflicts, choice)
+  return withPinnedAt({
     ...content,
     tagIds,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
-  }
+  }, pinnedAt)
 }
 
 function collapseDuplicateBookmarks(
@@ -356,12 +383,15 @@ function collapseDuplicateBookmarks(
     const selected = preferred ?? [...candidates].sort((left, right) =>
       right.updatedAt - left.updatedAt || left.id.localeCompare(right.id),
     )[0]!
-    kept.push({
+    const pinnedTimes = candidates
+      .map((bookmark) => bookmark.pinnedAt)
+      .filter((value): value is number => value !== undefined)
+    kept.push(withPinnedAt({
       ...selected,
       tagIds: [...new Set(candidates.flatMap((bookmark) => bookmark.tagIds))],
       createdAt: Math.min(...candidates.map((bookmark) => bookmark.createdAt)),
       updatedAt: Math.max(...candidates.map((bookmark) => bookmark.updatedAt)),
-    })
+    }, pinnedTimes.length > 0 ? Math.min(...pinnedTimes) : undefined))
   }
   return kept
 }
@@ -523,6 +553,9 @@ export function mergeInitialSnapshots(local: CollectionSnapshot, remote: Collect
     const existing = byUrl.get(normalizeUrl(remoteBookmark.url))
     if (existing) {
       existing.tagIds = orderedTagIds([...existing.tagIds, ...tagIds], tags)
+      if (existing.pinnedAt === undefined && remoteBookmark.pinnedAt !== undefined) {
+        existing.pinnedAt = remoteBookmark.pinnedAt
+      }
       existing.updatedAt = Math.max(existing.updatedAt, remoteBookmark.updatedAt)
       continue
     }
@@ -552,6 +585,7 @@ export function sameSnapshot(left: CollectionSnapshot, right: CollectionSnapshot
       tagIds: [...bookmark.tagIds].sort(),
       title: bookmark.title,
       url: bookmark.url,
+      pinnedAt: bookmark.pinnedAt ?? null,
       createdAt: bookmark.createdAt,
       updatedAt: bookmark.updatedAt,
     })),

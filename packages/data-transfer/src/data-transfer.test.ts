@@ -70,4 +70,22 @@ describe('LinkDeck JSON backup', () => {
 
     expect(parseBackupJson(serializeBackup(manyTags)).data.meta.tags).toHaveLength(31)
   })
+
+  it('preserves optional pinnedAt in v2 backups and rejects invalid pinnedAt values', () => {
+    const parsedWithoutPin = parseBackupJson(serializeBackup(snapshot))
+    expect(parsedWithoutPin.data.bookmarks[0]).not.toHaveProperty('pinnedAt')
+
+    const pinnedSnapshot: CollectionSnapshot = {
+      ...snapshot,
+      bookmarks: [{ ...snapshot.bookmarks[0]!, pinnedAt: 1_700_000_000_000 }],
+    }
+    const parsedWithPin = parseBackupJson(serializeBackup(pinnedSnapshot))
+    expect(parsedWithPin.data.bookmarks[0]?.pinnedAt).toBe(1_700_000_000_000)
+
+    for (const badValue of [-1, 1.5, '123', null]) {
+      const invalidBackup = createBackup(snapshot)
+      ;(invalidBackup.data.bookmarks[0] as Record<string, unknown>).pinnedAt = badValue
+      expect(() => parseBackupJson(JSON.stringify(invalidBackup))).toThrow('固定时间格式不正确')
+    }
+  })
 })

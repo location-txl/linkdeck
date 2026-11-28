@@ -31,6 +31,8 @@ export type Bookmark = {
   tagIds: string[]
   title: string
   url: string
+  /** 固定在新标签页时的时间戳（毫秒）；未固定时省略。 */
+  pinnedAt?: number
   createdAt: number
   updatedAt: number
 }

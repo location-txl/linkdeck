@@ -73,6 +73,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: 'index.html',
+        newtab: 'newtab.html',
         'service-worker': 'src/service-worker.ts',
         'tab-search-overlay': resolvePackage('@linkdeck/tab-search/content'),
       },

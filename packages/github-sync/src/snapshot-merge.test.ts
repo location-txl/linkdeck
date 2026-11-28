@@ -194,6 +194,35 @@ describe('收藏快照合并', () => {
 
     expect(sameSnapshot(legacy, base)).toBe(true)
   })
+
+  it('merges title edits with pinnedAt changes without conflict and preserves initial pins', () => {
+    const local = copy()
+    local.bookmarks[0] = { ...local.bookmarks[0]!, title: 'GitHub Docs', updatedAt: 2 }
+    const remote = copy()
+    remote.bookmarks[0] = { ...remote.bookmarks[0]!, pinnedAt: 500, updatedAt: 3 }
+
+    const merged = mergeThreeWaySnapshots(base, local, remote)
+    expect(merged.conflicts).toEqual([])
+    expect(merged.snapshot.bookmarks[0]).toMatchObject({ title: 'GitHub Docs', pinnedAt: 500 })
+
+    const bothPinnedLocal = copy()
+    bothPinnedLocal.bookmarks[0] = { ...bothPinnedLocal.bookmarks[0]!, pinnedAt: 800, updatedAt: 4 }
+    const bothPinnedRemote = copy()
+    bothPinnedRemote.bookmarks[0] = { ...bothPinnedRemote.bookmarks[0]!, pinnedAt: 600, updatedAt: 5 }
+    const bothPinned = mergeThreeWaySnapshots(base, bothPinnedLocal, bothPinnedRemote)
+    expect(bothPinned.conflicts).toEqual([])
+    expect(bothPinned.snapshot.bookmarks[0]?.pinnedAt).toBe(600)
+
+    const deletedLocal = copy()
+    deletedLocal.bookmarks = []
+    expect(mergeThreeWaySnapshots(base, deletedLocal, remote).conflicts).toHaveLength(1)
+
+    const unpinnedLocal = copy()
+    const pinnedRemote = copy()
+    pinnedRemote.bookmarks[0] = { ...pinnedRemote.bookmarks[0]!, id: 'remote-gh', pinnedAt: 420 }
+    expect(mergeInitialSnapshots(unpinnedLocal, pinnedRemote).bookmarks[0]?.pinnedAt).toBe(420)
+    expect(sameSnapshot(unpinnedLocal, pinnedRemote)).toBe(false)
+  })
 })
 
 function copySnapshot(snapshot: CollectionSnapshot): CollectionSnapshot {

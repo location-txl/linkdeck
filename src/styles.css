@@ -6,6 +6,7 @@
 @import '@linkdeck/same-tab-navigation/styles.css';
 @import '@linkdeck/data-transfer/styles.css';
 @import '@linkdeck/github-sync/styles.css';
+@import '@linkdeck/new-tab/styles.css';
 
 .app-shell {
   position: relative;

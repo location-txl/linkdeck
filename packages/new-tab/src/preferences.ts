@@ -1,0 +1,130 @@
+import { UserFacingError } from '@linkdeck/shared'
+import {
+  ALLOWED_WALLPAPER_TYPES,
+  BACKGROUND_PRESETS,
+  DEFAULT_NEW_TAB_BACKGROUND,
+  MAX_WALLPAPER_FILE_BYTES,
+  SEARCH_ENGINES,
+  STORAGE_KEYS,
+  type BackgroundPreset,
+  type NewTabBackground,
+  type SearchEngineId,
+} from './types'
+
+const VALID_ENGINES = new Set<string>(SEARCH_ENGINES.map((item) => item.id))
+const VALID_PRESETS = new Set<string>(BACKGROUND_PRESETS.map((item) => item.id))
+const CUSTOM_DATA_URL_PATTERN = /^data:image\/(?:jpeg|png|webp|avif);base64,[a-zA-Z0-9+/=]+$/
+
+function hasChromeLocalStorage(): boolean {
+  return typeof chrome !== 'undefined' && Boolean(chrome.storage?.local)
+}
+
+function parseStoredJson(value: string | null): unknown {
+  if (!value) return undefined
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
+}
+
+export function normalizeSearchEngine(value: unknown): SearchEngineId {
+  return typeof value === 'string' && VALID_ENGINES.has(value) ? (value as SearchEngineId) : 'browser'
+}
+
+export function normalizeNewTabBackground(value: unknown): NewTabBackground {
+  if (!value || typeof value !== 'object') return DEFAULT_NEW_TAB_BACKGROUND
+  const candidate = value as Partial<NewTabBackground>
+  if (candidate.kind === 'preset' && typeof candidate.preset === 'string' && VALID_PRESETS.has(candidate.preset)) {
+    return { kind: 'preset', preset: candidate.preset as BackgroundPreset }
+  }
+  if (candidate.kind === 'custom' && typeof candidate.imageDataUrl === 'string' && CUSTOM_DATA_URL_PATTERN.test(candidate.imageDataUrl)) {
+    return { kind: 'custom', imageDataUrl: candidate.imageDataUrl }
+  }
+  return DEFAULT_NEW_TAB_BACKGROUND
+}
+
+/** 读取新标签页搜索引擎偏好（仅保存在当前浏览器本地）。 */
+export async function getSearchEngine(): Promise<SearchEngineId> {
+  if (hasChromeLocalStorage()) {
+    const values = await chrome.storage.local.get(STORAGE_KEYS.searchEngine)
+    return normalizeSearchEngine(values[STORAGE_KEYS.searchEngine])
+  }
+  return normalizeSearchEngine(window.localStorage.getItem(STORAGE_KEYS.searchEngine))
+}
+
+/** 保存新标签页搜索引擎偏好。 */
+export async function setSearchEngine(engine: SearchEngineId): Promise<void> {
+  const normalized = normalizeSearchEngine(engine)
+  if (hasChromeLocalStorage()) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.searchEngine]: normalized })
+    return
+  }
+  window.localStorage.setItem(STORAGE_KEYS.searchEngine, normalized)
+}
+
+export function subscribeSearchEngine(onChange: (engine: SearchEngineId) => void): () => void {
+  if (!hasChromeLocalStorage() || !chrome.storage.onChanged) return () => undefined
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+    if (areaName !== 'local' || !(STORAGE_KEYS.searchEngine in changes)) return
+    onChange(normalizeSearchEngine(changes[STORAGE_KEYS.searchEngine]?.newValue))
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}
+
+/** 读取新标签页背景设置（仅保存在当前浏览器本地）。 */
+export async function getNewTabBackground(): Promise<NewTabBackground> {
+  if (hasChromeLocalStorage()) {
+    const values = await chrome.storage.local.get(STORAGE_KEYS.background)
+    return normalizeNewTabBackground(values[STORAGE_KEYS.background])
+  }
+  return normalizeNewTabBackground(parseStoredJson(window.localStorage.getItem(STORAGE_KEYS.background)))
+}
+
+/** 保存新标签页背景设置。 */
+export async function setNewTabBackground(background: NewTabBackground): Promise<void> {
+  const normalized = normalizeNewTabBackground(background)
+  if (hasChromeLocalStorage()) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.background]: normalized })
+    return
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.background, JSON.stringify(normalized))
+  } catch {
+    throw new UserFacingError('浏览器本地存储空间不足，请选择更小的壁纸图片。')
+  }
+}
+
+export function subscribeNewTabBackground(onChange: (background: NewTabBackground) => void): () => void {
+  if (!hasChromeLocalStorage() || !chrome.storage.onChanged) return () => undefined
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
+    if (areaName !== 'local' || !(STORAGE_KEYS.background in changes)) return
+    onChange(normalizeNewTabBackground(changes[STORAGE_KEYS.background]?.newValue))
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}
+
+/** 读取并校验用户选择的本地壁纸图片，不上传到网络。 */
+export async function readWallpaperFile(file: File): Promise<string> {
+  if (!ALLOWED_WALLPAPER_TYPES.includes(file.type as (typeof ALLOWED_WALLPAPER_TYPES)[number])) {
+    throw new UserFacingError('仅支持 JPG、PNG、WebP 或 AVIF 格式的图片。')
+  }
+  if (file.size > MAX_WALLPAPER_FILE_BYTES) {
+    throw new UserFacingError('壁纸图片不能超过 4 MB，请选择更小的图片。')
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.addEventListener('load', () => {
+      if (typeof reader.result === 'string' && CUSTOM_DATA_URL_PATTERN.test(reader.result)) {
+        resolve(reader.result)
+        return
+      }
+      reject(new UserFacingError('无法读取该图片，请重新选择。'))
+    })
+    reader.addEventListener('error', () => reject(new UserFacingError('无法读取该图片，请重新选择。')))
+    reader.readAsDataURL(file)
+  })
+}
