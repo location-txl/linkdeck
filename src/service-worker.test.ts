@@ -5,6 +5,7 @@ import {
   runtimeOnInstalledListeners,
   storageOnChangedListeners,
   alarmsOnAlarmListeners,
+  navigationTargetListeners,
   tabsOnCreatedListeners,
   tabsOnRemovedListeners,
   permissionsOnAddedListeners,
@@ -254,7 +255,8 @@ describe('extension service worker', () => {
     expect(alarmsOnAlarmListeners).toHaveLength(1)
     expect(tabsOnActivatedListeners).toHaveLength(2)
     expect(tabsOnUpdatedListeners).toHaveLength(2)
-    expect(tabsOnCreatedListeners).toHaveLength(2)
+    expect(tabsOnCreatedListeners).toHaveLength(1)
+    expect(navigationTargetListeners).toHaveLength(1)
     expect(tabsOnRemovedListeners).toHaveLength(1)
     expect(permissionsOnAddedListeners).toHaveLength(3)
     expect(permissionsOnRemovedListeners).toHaveLength(3)
