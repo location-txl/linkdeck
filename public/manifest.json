@@ -29,6 +29,7 @@
     "https://api.github.com/*",
     "https://suggestqueries.google.com/*",
     "https://api.bing.com/*",
+    "https://www.bing.com/HPImageArchive.aspx*",
     "https://www.baidu.com/sugrec*",
     "https://duckduckgo.com/ac/*"
   ],
@@ -47,6 +48,6 @@
     "type": "module"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' data: https://a.favicon.im;"
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' data: https://a.favicon.im https://www.bing.com https://cn.bing.com;"
   }
 }

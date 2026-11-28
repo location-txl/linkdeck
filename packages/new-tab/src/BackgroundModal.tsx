@@ -5,16 +5,19 @@ import { readWallpaperFile } from './preferences'
 import {
   BACKGROUND_PRESETS,
   DEFAULT_NEW_TAB_BACKGROUND,
+  type BingWallpaper,
   type NewTabBackground,
 } from './types'
 
 type BackgroundModalProps = {
   background: NewTabBackground
+  bingWallpaper: BingWallpaper | null
   onSelect: (next: NewTabBackground) => Promise<void>
+  onRefreshBing: () => Promise<void>
   onClose: () => void
 }
 
-export function BackgroundModal({ background, onSelect, onClose }: BackgroundModalProps) {
+export function BackgroundModal({ background, bingWallpaper, onSelect, onRefreshBing, onClose }: BackgroundModalProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -26,6 +29,18 @@ export function BackgroundModal({ background, onSelect, onClose }: BackgroundMod
       await onSelect(next)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '保存背景设置失败，请稍后重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRefreshBing = async () => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await onRefreshBing()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '刷新 Bing 每日壁纸失败，请稍后重试。')
     } finally {
       setBusy(false)
     }
@@ -73,6 +88,51 @@ export function BackgroundModal({ background, onSelect, onClose }: BackgroundMod
               )
             })}
           </div>
+        </section>
+
+        <section className="bg-modal__section" aria-label="Bing 每日壁纸">
+          <h3>Bing 每日壁纸</h3>
+          <button
+            type="button"
+            className={`bg-modal__preset ${background.kind === 'bing' ? 'bg-modal__preset--active' : ''}`}
+            aria-pressed={background.kind === 'bing'}
+            disabled={busy}
+            onClick={() => void apply({ kind: 'bing' })}
+          >
+            <span className="bg-modal__swatch bg-modal__swatch--bing" aria-hidden="true" />
+            <span className="bg-modal__preset-copy">
+              <strong>Bing 每日壁纸</strong>
+              <small>每日自动更新必应精选摄影壁纸</small>
+            </span>
+          </button>
+          {background.kind === 'bing' && (
+            <>
+              {bingWallpaper && (
+                <div className="bg-modal__preview-wrap">
+                  <img
+                    className="bg-modal__preview"
+                    src={bingWallpaper.imageUrl}
+                    alt={bingWallpaper.title || 'Bing 每日壁纸预览'}
+                  />
+                </div>
+              )}
+              <div className="bg-modal__bing-meta">
+                <span className="bg-modal__bing-caption">
+                  {bingWallpaper?.copyright || bingWallpaper?.title || '正在获取今日壁纸…'}
+                </span>
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRefreshBing()}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>刷新今日壁纸</span>
+                </button>
+              </div>
+            </>
+          )}
+          <p className="bg-modal__note">启用后每日自动从 www.bing.com 获取当日壁纸，缓存仅保存在当前浏览器本地，不会同步。</p>
         </section>
 
         <section className="bg-modal__section" aria-label="自定义本地壁纸">

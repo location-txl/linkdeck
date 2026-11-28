@@ -5,6 +5,12 @@ import { getHostname } from '@linkdeck/shared'
 import { Favicon } from '@linkdeck/ui/favicon'
 import { Icon } from '@linkdeck/ui/icon'
 import { BackgroundModal } from './BackgroundModal'
+import {
+  BING_WALLPAPER_MAX_INDEX,
+  getCachedBingWallpaper,
+  loadBingWallpaper,
+  subscribeBingWallpaper,
+} from './bingWallpaper'
 import { PinPickerModal } from './PinPickerModal'
 import {
   getNewTabBackground,
@@ -18,6 +24,7 @@ import { buildSuggestions, engineLabel, fetchSearchSuggestions, openDestinationU
 import {
   DEFAULT_NEW_TAB_BACKGROUND,
   SEARCH_ENGINES,
+  type BingWallpaper,
   type NewTabBackground,
   type SearchEngineId,
   type SearchSuggestion,
@@ -48,6 +55,8 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [snapshot, setSnapshot] = useState<CollectionSnapshot | null>(null)
   const [engine, setEngineState] = useState<SearchEngineId>('browser')
   const [background, setBackgroundState] = useState<NewTabBackground>(DEFAULT_NEW_TAB_BACKGROUND)
+  const [bingWallpaper, setBingWallpaper] = useState<BingWallpaper | null>(null)
+  const [bingRefreshing, setBingRefreshing] = useState(false)
   const [query, setQuery] = useState('')
   const [composing, setComposing] = useState(false)
   const [remoteSuggestions, setRemoteSuggestions] = useState<string[]>([])
@@ -65,15 +74,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     let alive = true
     const initialize = async () => {
       try {
-        const [loadedSnapshot, savedEngine, savedBackground] = await Promise.all([
+        const [loadedSnapshot, savedEngine, savedBackground, cachedBing] = await Promise.all([
           bookmarkRepository.load(),
           getSearchEngine(),
           getNewTabBackground(),
+          getCachedBingWallpaper(),
         ])
         if (!alive) return
         setSnapshot(loadedSnapshot)
         setEngineState(savedEngine)
         setBackgroundState(savedBackground)
+        setBingWallpaper(cachedBing)
       } catch (caught) {
         if (alive) setError(errorMessage(caught))
       }
@@ -94,14 +105,29 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     const unsubscribeBackground = subscribeNewTabBackground((next) => {
       if (alive) setBackgroundState(next)
     })
+    const unsubscribeBing = subscribeBingWallpaper((next) => {
+      if (alive) setBingWallpaper(next)
+    })
 
     return () => {
       alive = false
       unsubscribeBookmarks()
       unsubscribeEngine()
       unsubscribeBackground()
+      unsubscribeBing()
     }
   }, [])
+
+  useEffect(() => {
+    if (background.kind !== 'bing') return
+    const controller = new AbortController()
+    void loadBingWallpaper({ signal: controller.signal })
+      .then((loaded) => {
+        if (!controller.signal.aborted) setBingWallpaper(loaded)
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [background.kind])
 
   useEffect(() => {
     if (composing) return
@@ -209,8 +235,32 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   }
 
   const handleBackgroundChange = async (next: NewTabBackground) => {
+    if (next.kind === 'bing') {
+      const loaded = await loadBingWallpaper()
+      setBingWallpaper(loaded)
+    }
     await setNewTabBackground(next)
     setBackgroundState(next)
+  }
+
+  const handleRefreshBingWallpaper = async () => {
+    const loaded = await loadBingWallpaper({ force: true, index: 0 })
+    setBingWallpaper(loaded)
+  }
+
+  const handleQuickRefreshBing = async () => {
+    if (bingRefreshing) return
+    setBingRefreshing(true)
+    setError(undefined)
+    try {
+      const nextIndex = bingWallpaper ? ((bingWallpaper.index ?? 0) + 1) % BING_WALLPAPER_MAX_INDEX : 0
+      const loaded = await loadBingWallpaper({ force: true, index: nextIndex })
+      setBingWallpaper(loaded)
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setBingRefreshing(false)
+    }
   }
 
   const togglePin = async (bookmark: Bookmark) => {
@@ -258,10 +308,20 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
 
   const firstBookmarkIndex = suggestions.findIndex((item) => item.kind === 'bookmark')
   const showDropdown = dropdownOpen && suggestions.length > 0
-  const backgroundAttr = background.kind === 'custom' ? 'custom' : background.preset
+  const hasBingImage = background.kind === 'bing' && Boolean(bingWallpaper?.imageUrl)
+  const backgroundAttr = background.kind === 'custom'
+    ? 'custom'
+    : hasBingImage
+      ? 'bing'
+      : background.kind === 'preset'
+        ? background.preset
+        : DEFAULT_NEW_TAB_BACKGROUND.preset
   const backgroundStyle = background.kind === 'custom'
     ? { backgroundImage: `url("${background.imageDataUrl}")` }
-    : undefined
+    : hasBingImage
+      ? { backgroundImage: `url("${bingWallpaper!.imageUrl}")` }
+      : undefined
+  const bingCaption = hasBingImage ? (bingWallpaper?.copyright || bingWallpaper?.title || '') : ''
 
   return (
     <main className="newtab" data-bg={backgroundAttr} style={backgroundStyle}>
@@ -514,9 +574,41 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       </section>
 
       <footer className="newtab-footer">
-        <Icon name="globe" size={12} />
-        <span>网站图标会从 favicon.im 获取</span>
+        <span className="newtab-footer__item">
+          <Icon name="globe" size={12} />
+          <span>网站图标会从 favicon.im 获取</span>
+        </span>
+        {bingCaption && (
+          <>
+            <span className="newtab-footer__sep" aria-hidden="true">·</span>
+            {bingWallpaper?.copyrightLink ? (
+              <a
+                className="newtab-footer__link"
+                href={bingWallpaper.copyrightLink}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {bingCaption}
+              </a>
+            ) : (
+              <span className="newtab-footer__item">{bingCaption}</span>
+            )}
+          </>
+        )}
       </footer>
+
+      {background.kind === 'bing' && (
+        <button
+          className={`newtab-wallpaper-refresh ${bingRefreshing ? 'newtab-wallpaper-refresh--loading' : ''}`}
+          type="button"
+          disabled={bingRefreshing}
+          onClick={() => void handleQuickRefreshBing()}
+          aria-label="刷新壁纸"
+          title="切换下一张 Bing 壁纸"
+        >
+          <Icon name="refresh" size={15} />
+        </button>
+      )}
 
       {pinPickerOpen && snapshot && (
         <PinPickerModal
@@ -529,7 +621,9 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       {backgroundOpen && (
         <BackgroundModal
           background={background}
+          bingWallpaper={bingWallpaper}
           onSelect={handleBackgroundChange}
+          onRefreshBing={handleRefreshBingWallpaper}
           onClose={() => setBackgroundOpen(false)}
         />
       )}

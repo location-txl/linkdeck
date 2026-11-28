@@ -41,6 +41,9 @@ export function normalizeNewTabBackground(value: unknown): NewTabBackground {
   if (candidate.kind === 'custom' && typeof candidate.imageDataUrl === 'string' && CUSTOM_DATA_URL_PATTERN.test(candidate.imageDataUrl)) {
     return { kind: 'custom', imageDataUrl: candidate.imageDataUrl }
   }
+  if (candidate.kind === 'bing') {
+    return { kind: 'bing' }
+  }
   return DEFAULT_NEW_TAB_BACKGROUND
 }
 

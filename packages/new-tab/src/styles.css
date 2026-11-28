@@ -44,7 +44,8 @@
   background-image: none;
 }
 
-.newtab[data-bg="custom"]::before {
+.newtab[data-bg="custom"]::before,
+.newtab[data-bg="bing"]::before {
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -93,7 +94,8 @@
     background-color: #171615;
   }
 
-  .newtab[data-bg="custom"]::before {
+  .newtab[data-bg="custom"]::before,
+  .newtab[data-bg="bing"]::before {
     background: linear-gradient(
       to bottom,
       rgba(12, 12, 14, 0.42) 0%,
@@ -135,14 +137,26 @@
 .newtab[data-bg="custom"] .newtab-brand,
 .newtab[data-bg="custom"] .newtab-ghost-btn,
 .newtab[data-bg="custom"] .newtab-tile__title,
-.newtab[data-bg="custom"] .newtab-footer {
+.newtab[data-bg="custom"] .newtab-footer,
+.newtab[data-bg="bing"] .newtab-brand,
+.newtab[data-bg="bing"] .newtab-ghost-btn,
+.newtab[data-bg="bing"] .newtab-tile__title,
+.newtab[data-bg="bing"] .newtab-footer {
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
 }
 
 .newtab[data-bg="custom"] .newtab-brand,
 .newtab[data-bg="custom"] .newtab-ghost-btn,
-.newtab[data-bg="custom"] .newtab-tile__title {
+.newtab[data-bg="custom"] .newtab-tile__title,
+.newtab[data-bg="bing"] .newtab-brand,
+.newtab[data-bg="bing"] .newtab-ghost-btn,
+.newtab[data-bg="bing"] .newtab-tile__title {
   color: #ffffff;
+}
+
+.newtab[data-bg="custom"] .newtab-footer,
+.newtab[data-bg="bing"] .newtab-footer {
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .newtab-topbar__actions {
@@ -551,12 +565,75 @@
 
 .newtab-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   padding: 18px 20px;
   color: var(--nt-ink-faint);
   font-size: 11px;
+}
+
+.newtab-footer__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.newtab-footer__sep {
+  opacity: 0.6;
+}
+
+.newtab-footer__link {
+  max-width: min(460px, 90vw);
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.newtab-footer__link:hover {
+  text-decoration: underline;
+}
+
+.newtab-wallpaper-refresh {
+  position: fixed;
+  right: 20px;
+  bottom: 16px;
+  z-index: 5;
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--nt-glass-border);
+  border-radius: 999px;
+  background: var(--nt-glass);
+  box-shadow: var(--nt-shadow-tile), 0 0 0 1px var(--nt-hairline);
+  color: var(--nt-ink-soft);
+  backdrop-filter: blur(16px);
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.newtab-wallpaper-refresh:hover:not(:disabled) {
+  background: var(--nt-glass-strong);
+  color: var(--nt-ink);
+  transform: translateY(-1px);
+}
+
+.newtab-wallpaper-refresh:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.newtab-wallpaper-refresh--loading svg {
+  animation: newtab-spin 0.8s linear infinite;
+}
+
+@keyframes newtab-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 桌面端新标签页弹窗居中适配 */
@@ -756,6 +833,27 @@ html[data-view="newtab"] .modal--wide {
 
 .bg-modal__swatch--solid {
   background: #faf9f7;
+}
+
+.bg-modal__swatch--bing {
+  background: linear-gradient(135deg, #2b6cb0 0%, #38b2ac 55%, #f6ad55 100%);
+}
+
+.bg-modal__bing-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bg-modal__bing-caption {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bg-modal__preset-copy {

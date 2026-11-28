@@ -33,8 +33,19 @@ export const BACKGROUND_PRESETS: readonly BackgroundPresetOption[] = [
 export type NewTabBackground =
   | { kind: 'preset'; preset: BackgroundPreset }
   | { kind: 'custom'; imageDataUrl: string }
+  | { kind: 'bing' }
 
-export const DEFAULT_NEW_TAB_BACKGROUND: NewTabBackground = {
+export type BingWallpaper = {
+  date: string
+  index?: number
+  imageUrl: string
+  title: string
+  copyright: string
+  copyrightLink?: string
+  fetchedAt: number
+}
+
+export const DEFAULT_NEW_TAB_BACKGROUND: Extract<NewTabBackground, { kind: 'preset' }> = {
   kind: 'preset',
   preset: 'mesh-aurora',
 }
@@ -51,6 +62,7 @@ export const ALLOWED_WALLPAPER_TYPES = [
 export const STORAGE_KEYS = {
   searchEngine: 'linkdeck:new-tab:search-engine',
   background: 'linkdeck:new-tab:background',
+  bingWallpaper: 'linkdeck:new-tab:bing-wallpaper',
 } as const
 
 export type SearchSuggestion =

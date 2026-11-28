@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
 import { installChromeMock, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
+import { BING_WALLPAPER_API_URL, buildBingWallpaperApiUrl } from './bingWallpaper'
 import { NewTabPage } from './NewTabPage'
 import { getNewTabBackground, getSearchEngine } from './preferences'
 
@@ -165,5 +166,66 @@ describe('NewTabPage', () => {
 
     await user.click(screen.getByRole('button', { name: '设置' }))
     expect(await screen.findByRole('dialog', { name: '设置' })).toBeInTheDocument()
+  })
+
+  it('enables, displays, and refreshes Bing daily wallpaper', async () => {
+    await seedBookmarks()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (input === BING_WALLPAPER_API_URL) {
+        return new Response(JSON.stringify({
+          images: [{
+            url: '/th?id=OHR.Fuji_1920x1080.jpg',
+            title: '富士山日出',
+            copyright: '富士山日出 (© Bing)',
+            copyrightlink: 'https://www.bing.com/search?q=Fuji',
+          }],
+        }), { status: 200 })
+      }
+      return new Response(JSON.stringify(['', []]), { status: 200 })
+    })
+
+    const user = userEvent.setup()
+    renderNewTabPage()
+    await screen.findByRole('list')
+
+    await user.click(screen.getByRole('button', { name: '背景设置' }))
+    const dialog = await screen.findByRole('dialog', { name: '背景设置' })
+    await user.click(within(dialog).getByRole('button', { name: /Bing 每日壁纸/ }))
+
+    await waitFor(async () => expect(await getNewTabBackground()).toEqual({ kind: 'bing' }))
+    expect(document.querySelector('main.newtab')).toHaveAttribute('data-bg', 'bing')
+    expect(screen.getByRole('link', { name: '富士山日出 (© Bing)' })).toHaveAttribute(
+      'href',
+      'https://www.bing.com/search?q=Fuji',
+    )
+
+    fetchSpy.mockImplementationOnce(async () => new Response(JSON.stringify({
+      images: [{
+        url: '/th?id=OHR.Kyoto_1920x1080.jpg',
+        title: '京都秋枫',
+        copyright: '京都秋枫 (© Bing)',
+      }],
+    }), { status: 200 }))
+
+    await user.click(within(dialog).getByRole('button', { name: '刷新今日壁纸' }))
+    await waitFor(() => {
+      expect(within(dialog).getByText('京都秋枫 (© Bing)')).toBeInTheDocument()
+      expect(within(document.querySelector('footer.newtab-footer') as HTMLElement).getByText('京都秋枫 (© Bing)')).toBeInTheDocument()
+    })
+
+    await user.click(within(dialog).getByRole('button', { name: '完成' }))
+    fetchSpy.mockImplementationOnce(async (input) => {
+      expect(input).toBe(buildBingWallpaperApiUrl(1))
+      return new Response(JSON.stringify({
+        images: [{
+          url: '/th?id=OHR.Iceland_1920x1080.jpg',
+          title: '冰岛极光',
+          copyright: '冰岛极光 (© Bing)',
+        }],
+      }), { status: 200 })
+    })
+
+    await user.click(screen.getByRole('button', { name: '刷新壁纸' }))
+    await waitFor(() => expect(screen.getByText('冰岛极光 (© Bing)')).toBeInTheDocument())
   })
 })
