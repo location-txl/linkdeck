@@ -1,3 +1,4 @@
+import type { SettingsSnapshot, SettingsConflict } from './settings-sync'
 import type { CollectionSnapshot } from '@linkdeck/bookmarks'
 
 export const GITHUB_SYNC_FILE_NAME = 'linkdeck-sync.json'
@@ -28,9 +29,11 @@ export type GitHubSyncViewState = {
 
 export type StoredGitHubSyncState = {
   credentials: RepositoryCredentials
+  settingsBaseline?: SettingsSnapshot
+  settingsConflict?: SettingsConflict
   baseline: CollectionSnapshot
   status: Exclude<GitHubSyncStatus, 'disconnected'>
-  lastSyncedAt: string
+  lastSyncedAt?: string
   error?: string
   conflict?: {
     local: CollectionSnapshot

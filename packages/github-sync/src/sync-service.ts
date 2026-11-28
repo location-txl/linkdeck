@@ -1,3 +1,4 @@
+import { syncSettings, type SettingsConflict } from './settings-sync'
 import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
 import type { CollectionSnapshot } from '@linkdeck/bookmarks'
 import { UserFacingError } from '@linkdeck/shared'
@@ -36,7 +37,7 @@ function viewOf(state: StoredGitHubSyncState | undefined): GitHubSyncViewState {
     repositoryUrl: 'https://github.com/' + state.credentials.repository.fullName,
     lastSyncedAt: state.lastSyncedAt,
     error: state.error,
-    conflictCount: state.conflict?.count,
+    conflictCount: state.settingsConflict?.count ?? state.conflict?.count,
   }
 }
 
@@ -80,10 +81,24 @@ async function finishSync(
   credentials: RepositoryCredentials,
   snapshot: CollectionSnapshot,
   local: CollectionSnapshot,
+  previous?: StoredGitHubSyncState,
 ): Promise<GitHubSyncViewState> {
   // 远端写入后，本机快照仍须通过收藏仓库锁内的比较才能被替换。
   if (!sameSnapshot(snapshot, local)) await bookmarkRepository.importSnapshot(snapshot, 'replace', local)
-  return saveState({ credentials, baseline: snapshot, status: 'synced', lastSyncedAt: new Date().toISOString() })
+  const stored: StoredGitHubSyncState = {
+    credentials, baseline: snapshot, settingsBaseline: previous?.settingsBaseline,
+    status: 'syncing', lastSyncedAt: previous?.lastSyncedAt,
+  }
+  await saveState(stored)
+  return finishSettings(stored)
+}
+
+async function finishSettings(stored: StoredGitHubSyncState, resolution?: { conflict: SettingsConflict; choice: ConflictChoice }) {
+  const result = await syncSettings(stored.credentials, stored.settingsBaseline, resolution)
+  if ('conflict' in result) {
+    return saveState({ ...stored, status: 'conflict', settingsConflict: result.conflict, error: '两端修改了同一项设置，请选择保留哪一侧。' })
+  }
+  return saveState({ ...stored, status: 'synced', error: undefined, settingsBaseline: result.baseline, settingsConflict: undefined, lastSyncedAt: new Date().toISOString() })
 }
 
 function saveConflict(
@@ -127,15 +142,22 @@ export class GitHubSyncService {
         case 'github-sync:sync-now':
           return { ok: true, state: stored ? await this.sync(stored) : disconnected }
         case 'github-sync:resolve-conflict':
+          if (stored?.settingsConflict) {
+            await verifyRepository(stored.credentials)
+            const state = await finishSettings(stored, { conflict: stored.settingsConflict, choice: message.choice })
+            // 等待用户处理设置冲突期间也可能新增收藏。
+            if (state.status === 'synced') return { ok: true, state: await this.sync((await readState())!) }
+            return { ok: true, state }
+          }
           if (!stored?.conflict) throw new UserFacingError('当前没有可处理的同步冲突。')
           return { ok: true, state: await this.resolveConflict(stored, message.choice) }
       }
     } catch (error) {
       const messageText = error instanceof UserFacingError ? error.message : 'GitHub 同步失败，请稍后重试。'
-      const isSync = message.type === 'github-sync:sync-now' || message.type === 'github-sync:resolve-conflict'
-      const state = stored && isSync
-        ? await saveState({ ...stored, status: 'error', error: messageText })
-        : viewOf(stored)
+      const current = await readState()
+      const state = current && (message.type === 'github-sync:sync-now' || message.type === 'github-sync:resolve-conflict' || message.type === 'github-sync:confirm-bind')
+        ? await saveState({ ...current, status: 'error', error: messageText })
+        : viewOf(current)
       return { ok: false, state, error: messageText }
     }
   }
@@ -187,7 +209,7 @@ export class GitHubSyncService {
       if (merged.conflicts.length) return saveConflict(stored, local, remote, merged.conflicts.length)
 
       const latest = await publish(credentials, merged.snapshot, remote)
-      if (latest === undefined) return finishSync(credentials, merged.snapshot, local)
+      if (latest === undefined) return finishSync(credentials, merged.snapshot, local, stored)
       remote = requiredFile(latest)
     }
 
@@ -212,7 +234,7 @@ export class GitHubSyncService {
     const resolved = mergeThreeWaySnapshots(baseline, local, remote.snapshot, choice)
     const latest = await publish(credentials, resolved.snapshot, remote)
     if (latest !== undefined) return refresh(await bookmarkRepository.load(), requiredFile(latest))
-    return finishSync(credentials, resolved.snapshot, local)
+    return finishSync(credentials, resolved.snapshot, local, stored)
   }
 }
 

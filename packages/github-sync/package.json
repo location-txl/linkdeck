@@ -20,7 +20,11 @@
     "@linkdeck/bookmarks": "workspace:*",
     "@linkdeck/data-transfer": "workspace:*",
     "@linkdeck/shared": "workspace:*",
-    "@linkdeck/ui": "workspace:*"
+    "@linkdeck/ui": "workspace:*",
+    "@linkdeck/new-tab": "workspace:*",
+    "@linkdeck/same-tab-navigation": "workspace:*",
+    "@linkdeck/tab-auto-close": "workspace:*",
+    "@linkdeck/tab-group": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.2.8"

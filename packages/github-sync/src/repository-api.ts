@@ -89,16 +89,16 @@ export async function verifyRepository(credentials: RepositoryCredentials): Prom
   return current
 }
 
-export async function readRepositoryFile({ token, repository }: RepositoryCredentials): Promise<RemoteFile | null> {
+export async function readRepositoryText({ token, repository }: RepositoryCredentials, name: string) {
   const response = await request(
-    '/repos/' + repository.fullName + '/contents/' + GITHUB_SYNC_FILE_NAME + '?ref=' + encodeURIComponent(repository.branch),
+    '/repos/' + repository.fullName + '/contents/' + name + '?ref=' + encodeURIComponent(repository.branch),
     token,
   )
   if (response.status === 404) return null
   const file = await readObject(response)
   if (file.type !== 'file' || file.encoding !== 'base64' ||
     typeof file.content !== 'string' || typeof file.sha !== 'string' || !file.sha) {
-    throw new UserFacingError('无法读取仓库中的 ' + GITHUB_SYNC_FILE_NAME + '。')
+    throw new UserFacingError('无法读取仓库中的 ' + name + '。')
   }
 
   let json: string
@@ -108,7 +108,12 @@ export async function readRepositoryFile({ token, repository }: RepositoryCreden
   } catch {
     throw new UserFacingError('仓库中的同步文件编码无效。')
   }
-  return { sha: file.sha, snapshot: parseBackupJson(json).data }
+  return { sha: file.sha, json }
+}
+
+export async function readRepositoryFile(credentials: RepositoryCredentials): Promise<RemoteFile | null> {
+  const file = await readRepositoryText(credentials, GITHUB_SYNC_FILE_NAME)
+  return file && { sha: file.sha, snapshot: parseBackupJson(file.json).data }
 }
 
 export async function writeRepositoryFile(
@@ -117,20 +122,27 @@ export async function writeRepositoryFile(
   sha: string | null,
 ): Promise<void> {
   validateSnapshotCapacity(snapshot)
+  return writeRepositoryText(credentials, GITHUB_SYNC_FILE_NAME, serializeBackup(snapshot), sha, 'Sync LinkDeck bookmarks')
+}
+
+export async function writeRepositoryText(
+  credentials: RepositoryCredentials, name: string, json: string, sha: string | null, message: string,
+): Promise<void> {
   const current = await verifyRepository(credentials)
   const { repository, token } = credentials
-  if (sha === null && current.branch !== repository.branch) {
+  if (name === GITHUB_SYNC_FILE_NAME && sha === null && current.branch !== repository.branch) {
     throw new UserFacingError('仓库默认分支已变化，请重新检查仓库。')
   }
-  const bytes = new TextEncoder().encode(serializeBackup(snapshot))
+  const bytes = new TextEncoder().encode(json)
   const content = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
-  const response = await request('/repos/' + repository.fullName + '/contents/' + GITHUB_SYNC_FILE_NAME, token, {
+  const response = await request('/repos/' + repository.fullName + '/contents/' + name, token, {
     method: 'PUT',
     body: JSON.stringify({
-      message: 'Sync LinkDeck bookmarks',
+      message,
       content,
       // 省略分支可让 GitHub 为完全空的仓库初始化默认分支。
-      ...(sha === null ? {} : { branch: repository.branch, sha }),
+      ...(sha !== null || name !== GITHUB_SYNC_FILE_NAME ? { branch: repository.branch } : {}),
+      ...(sha !== null ? { sha } : {}),
     }),
   })
   if (!response.ok) throw errorForStatus(response.status)

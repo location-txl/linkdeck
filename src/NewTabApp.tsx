@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TagClickMode } from '@linkdeck/bookmarks'
-import { getTagClickMode, setTagClickMode } from '@linkdeck/bookmarks/preferences'
+import { subscribeTagClickMode, getTagClickMode, setTagClickMode } from '@linkdeck/bookmarks/preferences'
 import { GitHubSyncStatus } from '@linkdeck/github-sync/status'
 import { useGitHubSyncState } from '@linkdeck/github-sync/use-state'
 import { NewTabPage } from '@linkdeck/new-tab/page'
@@ -10,6 +10,8 @@ import { SettingsModal } from './SettingsModal'
 export default function NewTabApp() {
   const { state } = useGitHubSyncState()
   const [tagClickMode, setTagClickModeState] = useState<TagClickMode>('modifier-multi')
+
+  useEffect(() => subscribeTagClickMode(setTagClickModeState), [])
 
   useEffect(() => {
     let alive = true

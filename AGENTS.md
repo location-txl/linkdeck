@@ -34,7 +34,7 @@ LinkDeck 是面向 Chrome 和 Edge 的 Manifest V3 扩展，使用 React、TypeS
 
 ## 数据、权限与隐私
 
-- 收藏数据使用 `chrome.storage.sync`；自动关闭和当前标签页导航的配置保持本地，不混入收藏同步、JSON 备份或 GitHub 同步。
+- 收藏数据使用 `chrome.storage.sync`；用户设置保存在本地，绑定 GitHub 后通过独立的 linkdeck-settings.json 同步，收藏快照及 JSON 备份继续只包含收藏和标签。
 - GitHub 令牌只保存在 `chrome.storage.local`，不得进入同步数据、导出文件、日志或错误提示。不要输出或提交 `dist.pem` 等私钥。
 - GitHub 同步默认关闭。用户主动检查仓库或已绑定仓库时才请求 GitHub。仓库须为私有，同步文件以明文保存在仓库及 Git 提交历史中。
 - 标签页和历史搜索数据只用于当次搜索，不写入收藏、同步或上传。图标请求仅包含域名，不携带完整网址、查询参数或收藏标题。

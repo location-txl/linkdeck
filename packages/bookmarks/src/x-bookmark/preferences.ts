@@ -16,3 +16,5 @@ export async function setXBookmarkEnabled(enabled: boolean): Promise<void> {
     throw error
   }
 }
+
+export { X_BOOKMARK_KEY }

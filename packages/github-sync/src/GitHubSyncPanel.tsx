@@ -82,9 +82,10 @@ export function GitHubSyncPanel({ state, onStateChange }: GitHubSyncPanelProps) 
               ? '仓库有 ' + preview.remote.tags + ' 个标签、' + preview.remote.bookmarks + ' 个网站。'
               : '确认后将把本机收藏上传至 ' + preview.repositoryName + '。'}
           </p>
+          <p>设置单独同步。首次连接时合并已配置的项目，同一项优先使用仓库值。网站权限需在本机授权。</p>
           {preview.remote && (
             <fieldset className="import-modes">
-              <legend>选择首次绑定方式</legend>
+              <legend>选择收藏的首次绑定方式</legend>
               {bindingModes.map(({ value, label, description }) => (
                 <label key={value} className={bindingMode === value ? 'import-mode import-mode--active' : 'import-mode'}>
                   <input
