@@ -1,6 +1,7 @@
+import { subscribeLocalSetting } from '@linkdeck/shared/browser'
 import { useEffect, useState } from 'react'
-import type { SameTabSettings } from './types'
-import { DEFAULT_SAME_TAB_SETTINGS, matchesSite, normalizeSiteDomain, siteOrigins } from './rules'
+import { STORAGE_KEYS, type SameTabSettings } from './types'
+import { DEFAULT_SAME_TAB_SETTINGS, normalizeSameTabSettings, matchesSite, normalizeSiteDomain, siteOrigins } from './rules'
 import { getSameTabSettings, setSameTabSettings } from './preferences'
 
 function errorMessage(error: unknown): string {
@@ -20,6 +21,8 @@ export function SameTabSettingsPanel({ retainedDomains }: {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const available = typeof chrome !== 'undefined' && Boolean(chrome.permissions?.request)
+
+  useEffect(() => subscribeLocalSetting(STORAGE_KEYS.sameTabSettings, (value) => setSettings(normalizeSameTabSettings(value))), [])
 
   useEffect(() => {
     let alive = true
@@ -170,7 +173,7 @@ export function SameTabSettingsPanel({ retainedDomains }: {
         </li>)}
       </ul>}
       {error && <p className="form__error" role="alert">{error}</p>}
-      <p className="same-tab-settings__note">域名包含子域名，重叠时使用更具体的规则。⌘/Ctrl 点击、Shift 点击和中键保留原行为。配置仅保存在当前浏览器。</p>
+      <p className="same-tab-settings__note">域名包含子域名，重叠时使用更具体的规则。⌘/Ctrl 点击、Shift 点击和中键保留原行为。绑定 GitHub 后会同步配置。网站需在本机授权。</p>
       <p className="same-tab-settings__note">下载和显式弹窗不受影响。已打开的网页若仍新开标签页，请刷新后再试。与 GitHub 同步权限重叠的网站授权会保留，移除规则后仍停止导航改写。</p>
       {!available && <p className="same-tab-settings__note">请在浏览器扩展中配置网站权限。</p>}
     </section>

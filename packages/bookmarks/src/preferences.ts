@@ -1,3 +1,4 @@
+import { subscribeLocalSetting } from '@linkdeck/shared/browser'
 import { STORAGE_KEYS, type TagClickMode, type TagFilter } from './types'
 
 function hasChromeLocalStorage(): boolean {
@@ -14,7 +15,7 @@ function normalizeFilter(value: unknown): TagFilter | undefined {
   return { tagIds: [...new Set(candidate.tagIds)], untaggedOnly: candidate.untaggedOnly }
 }
 
-function normalizeTagClickMode(value: unknown): TagClickMode | undefined {
+export function normalizeTagClickMode(value: unknown): TagClickMode | undefined {
   return value === 'modifier-multi' || value === 'direct-multi' ? value : undefined
 }
 
@@ -58,4 +59,8 @@ export async function setTagClickMode(mode: TagClickMode): Promise<void> {
     return
   }
   window.localStorage.setItem(STORAGE_KEYS.tagClickMode, mode)
+}
+
+export function subscribeTagClickMode(apply: (mode: TagClickMode) => void) {
+  return subscribeLocalSetting(STORAGE_KEYS.tagClickMode, (value) => apply(normalizeTagClickMode(value) ?? 'modifier-multi'))
 }

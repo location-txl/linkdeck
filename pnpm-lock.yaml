@@ -316,9 +316,21 @@ importers:
       '@linkdeck/data-transfer':
         specifier: workspace:*
         version: link:../data-transfer
+      '@linkdeck/new-tab':
+        specifier: workspace:*
+        version: link:../new-tab
+      '@linkdeck/same-tab-navigation':
+        specifier: workspace:*
+        version: link:../same-tab-navigation
       '@linkdeck/shared':
         specifier: workspace:*
         version: link:../shared
+      '@linkdeck/tab-auto-close':
+        specifier: workspace:*
+        version: link:../tab-auto-close
+      '@linkdeck/tab-group':
+        specifier: workspace:*
+        version: link:../tab-group
       '@linkdeck/ui':
         specifier: workspace:*
         version: link:../ui
@@ -366,6 +378,9 @@ importers:
 
   packages/same-tab-navigation:
     dependencies:
+      '@linkdeck/shared':
+        specifier: workspace:*
+        version: link:../shared
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -416,6 +431,9 @@ importers:
 
   packages/tab-group:
     dependencies:
+      '@linkdeck/shared':
+        specifier: workspace:*
+        version: link:../shared
       react:
         specifier: ^19.2.8
         version: 19.2.8

@@ -25,6 +25,7 @@ function titles(snapshot: CollectionSnapshot | undefined) {
 describe('GitHubSyncService', () => {
   let service: GitHubSyncService
   let remote: CollectionSnapshot | undefined
+  let settingsFile: { content: string; sha: string } | undefined
   let revision: number
   let repository: typeof metadata
   let beforeWrite: (() => void | Promise<void>) | undefined
@@ -44,6 +45,7 @@ describe('GitHubSyncService', () => {
   beforeEach(() => {
     installChromeMock()
     service = new GitHubSyncService()
+    settingsFile = undefined
     remote = undefined
     revision = 1
     repository = { ...metadata }
@@ -55,6 +57,17 @@ describe('GitHubSyncService', () => {
     fetchMock = vi.fn(async (input: string, init: RequestInit) => {
       const { pathname, searchParams } = new URL(input)
       if (pathname === '/repos/example/bookmarks') return Response.json(repository)
+      if (pathname === '/repos/example/bookmarks/contents/linkdeck-settings.json') {
+        if (init.method === 'PUT') {
+          const body = JSON.parse(init.body as string)
+          if (body.sha !== settingsFile?.sha) return Response.json({}, { status: 409 })
+          settingsFile = { content: body.content, sha: String(Number(settingsFile?.sha ?? 0) + 1) }
+          return Response.json({})
+        }
+        return settingsFile
+          ? Response.json({ ...settingsFile, type: 'file', encoding: 'base64' })
+          : Response.json({}, { status: 404 })
+      }
       expect(pathname).toBe(filePath)
       if (init.method !== 'PUT') {
         expect(searchParams.get('ref')).toBe('main')
@@ -105,6 +118,51 @@ describe('GitHubSyncService', () => {
     expect(JSON.stringify(await chrome.storage.sync.get(null))).not.toContain(binding.token)
     await sync()
     expect(writes).toHaveLength(1)
+  })
+
+  it('creates an independent settings file for an old binding and merges changes from both devices', async () => {
+    await bind()
+    const engine = 'linkdeck:new-tab:search-engine'
+    const mode = 'linkdeck:tag-click-mode'
+    const background = 'linkdeck:new-tab:background'
+    const wallpaper = { kind: 'custom', imageDataUrl: 'data:image/png;base64,YQ==' }
+    settingsFile = undefined
+    const legacy = { ...getStored() }
+    delete legacy.settingsBaseline
+    await chrome.storage.local.set({ [GITHUB_SYNC_STORAGE_KEY]: legacy, [engine]: 'bing', [background]: wallpaper })
+    expect(await sync()).toMatchObject({ ok: true })
+    const readSettings = () => JSON.parse(Buffer.from(settingsFile!.content, 'base64').toString('utf8')).settings
+    expect(readSettings()).toEqual({ [engine]: 'bing' })
+    const setRemote = (settings: Record<string, unknown>) => {
+      settingsFile = { content: Buffer.from(JSON.stringify({ version: 1, settings })).toString('base64'), sha: '20' }
+    }
+    setRemote({ [engine]: 'google', [background]: { kind: 'bing' } })
+    await chrome.storage.local.set({ [mode]: 'direct-multi' })
+    expect(await sync()).toMatchObject({ state: { status: 'synced' } })
+    expect(readSettings()).toEqual({ [engine]: 'google', [mode]: 'direct-multi', [background]: { kind: 'bing' } })
+    expect(await chrome.storage.local.get([engine, background])).toEqual({ [engine]: 'google', [background]: wallpaper })
+    setRemote({ ...readSettings(), [engine]: 'baidu' })
+    await chrome.storage.local.set({ [engine]: 'duckduckgo' })
+    expect(await sync()).toMatchObject({ state: { status: 'conflict', conflictCount: 1 } })
+    expect(await resolve('local')).toMatchObject({ state: { status: 'synced' } })
+    expect(readSettings()[engine]).toBe('duckduckgo')
+    expect(writes).toHaveLength(1)
+  })
+
+  it('keeps bookmark progress if the settings file is unreadable and retries settings after repair', async () => {
+    await bind()
+    await addBookmark('新增收藏')
+    const engine = 'linkdeck:new-tab:search-engine'
+    await chrome.storage.local.set({ [engine]: 'bing' })
+    const original = settingsFile
+    settingsFile = { sha: 'broken', content: Buffer.from('{"version":2}').toString('base64') }
+    expect(await sync()).toMatchObject({ ok: false, state: { status: 'error' } })
+    expect(titles(getStored().baseline)).toEqual(['新增收藏'])
+    expect(settingsFile.sha).toBe('broken')
+    expect(await chrome.storage.local.get(engine)).toEqual({ [engine]: 'bing' })
+    settingsFile = original
+    expect(await sync()).toMatchObject({ state: { status: 'synced' } })
+    expect(writes).toHaveLength(2)
   })
 
   it.each([

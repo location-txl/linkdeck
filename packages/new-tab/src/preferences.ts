@@ -47,7 +47,7 @@ export function normalizeNewTabBackground(value: unknown): NewTabBackground {
   return DEFAULT_NEW_TAB_BACKGROUND
 }
 
-/** 读取新标签页搜索引擎偏好（仅保存在当前浏览器本地）。 */
+/** 读取新标签页搜索引擎偏好。 */
 export async function getSearchEngine(): Promise<SearchEngineId> {
   if (hasChromeLocalStorage()) {
     const values = await chrome.storage.local.get(STORAGE_KEYS.searchEngine)
@@ -76,7 +76,7 @@ export function subscribeSearchEngine(onChange: (engine: SearchEngineId) => void
   return () => chrome.storage.onChanged.removeListener(listener)
 }
 
-/** 读取新标签页背景设置（仅保存在当前浏览器本地）。 */
+/** 读取新标签页背景设置。 */
 export async function getNewTabBackground(): Promise<NewTabBackground> {
   if (hasChromeLocalStorage()) {
     const values = await chrome.storage.local.get(STORAGE_KEYS.background)

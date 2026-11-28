@@ -1,3 +1,4 @@
+import { subscribeLocalSetting } from '@linkdeck/shared/browser'
 import { useEffect, useState } from 'react'
 import {
   AUTO_CLOSE_DEFAULT_IDLE_MINUTES,
@@ -6,9 +7,10 @@ import {
   DEFAULT_AUTO_CLOSE_SETTINGS,
   getAutoCloseSettings,
   normalizeWhitelistDomain,
+  normalizeAutoCloseSettings,
   setAutoCloseSettings,
 } from './preferences'
-import type { AutoCloseSettings } from './types'
+import { STORAGE_KEYS, type AutoCloseSettings } from './types'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '保存设置失败，请稍后重试。'
@@ -27,6 +29,12 @@ export function AutoCloseSettingsPanel() {
   const [error, setError] = useState<string>()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => subscribeLocalSetting(STORAGE_KEYS.autoCloseSettings, (value) => {
+    const next = normalizeAutoCloseSettings(value)
+    setSettings(next)
+    setIdleMinutesInput(String(next.idleMinutes))
+  }), [])
 
   useEffect(() => {
     let alive = true

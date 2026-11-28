@@ -336,7 +336,7 @@ export function SiteBookmarkSettingsPanel() {
         </li>)}
       </ul>}
       {error && <p className="form__error" role="alert">{error}</p>}
-      <p className="site-bookmark-settings__note">创建规则时会在网页上引导你点选触发按钮和所属卡片。规则仅保存在当前浏览器，不进入备份或 Gist 同步。</p>
+      <p className="site-bookmark-settings__note">创建规则时会在网页上引导你点选触发按钮和所属卡片。绑定 GitHub 后会同步规则。换设备后需重新授权网站。</p>
       {!available && <p className="site-bookmark-settings__note">请在浏览器扩展中配置网站权限。</p>}
     </section>
   )

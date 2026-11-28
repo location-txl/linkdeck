@@ -1,3 +1,4 @@
+import { hasSettingsChange } from './settings-sync'
 import { hasLinkDeckStorageChange } from '@linkdeck/bookmarks/storage-changes'
 import { isGitHubSyncMessage, type GitHubSyncResponse } from './messages'
 import { githubSyncService } from './sync-service'
@@ -21,7 +22,7 @@ export function registerGitHubSyncBackground(): void {
     return true
   })
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'sync' || !hasLinkDeckStorageChange(changes)) return
+    if (!(areaName === 'sync' && hasLinkDeckStorageChange(changes)) && !(areaName === 'local' && hasSettingsChange(changes))) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(sync, LOCAL_CHANGE_DEBOUNCE_MS)
   })

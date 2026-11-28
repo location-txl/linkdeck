@@ -1,6 +1,7 @@
+import { subscribeLocalSetting } from '@linkdeck/shared/browser'
 import { useEffect, useState } from 'react'
-import { DEFAULT_TAB_GROUP_SETTINGS, getTabGroupSettings, setTabGroupSettings } from './preferences'
-import { LINK_GROUP_ORIGINS, type TabGroupSettings } from './types'
+import { DEFAULT_TAB_GROUP_SETTINGS, normalizeTabGroupSettings, getTabGroupSettings, setTabGroupSettings } from './preferences'
+import { LINK_GROUP_ORIGINS, STORAGE_KEYS, type TabGroupSettings } from './types'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '保存设置失败，请稍后重试。'
@@ -18,6 +19,8 @@ export function TabGroupSettingsPanel() {
   const [saving, setSaving] = useState(false)
   const [hasSiteAccess, setHasSiteAccess] = useState(false)
   const permissions = globalThis.chrome?.permissions
+
+  useEffect(() => subscribeLocalSetting(STORAGE_KEYS.tabGroupSettings, (value) => setSettings(normalizeTabGroupSettings(value))), [])
 
   useEffect(() => {
     let alive = true

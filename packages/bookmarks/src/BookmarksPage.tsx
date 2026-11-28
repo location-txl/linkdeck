@@ -9,7 +9,7 @@ import { TagFilterBar } from './TagFilterBar'
 import { TagInput } from './TagInput'
 import { getCurrentPageDraft } from './chrome-api'
 import { bookmarkRepository } from './bookmark-repository'
-import { getTagClickMode, getTagFilter, setTagClickMode, setTagFilter as saveTagFilter } from './preferences'
+import { subscribeTagClickMode, getTagClickMode, getTagFilter, setTagClickMode, setTagFilter as saveTagFilter } from './preferences'
 import type {
   Bookmark,
   BookmarkDraft,
@@ -96,6 +96,8 @@ export function BookmarksPage({ view = 'popup', syncStatus, onOpenManager, onOpe
     })
     return next
   }, [])
+
+  useEffect(() => subscribeTagClickMode(setTagClickModeState), [])
 
   useEffect(() => {
     let alive = true

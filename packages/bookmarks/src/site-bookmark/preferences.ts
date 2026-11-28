@@ -28,3 +28,5 @@ export async function setSiteBookmarkSettings(settings: SiteBookmarkSettings): P
   }
   await chrome.storage.local.set({ [SITE_BOOKMARK_KEY]: next })
 }
+
+export { SITE_BOOKMARK_KEY, normalizeSiteBookmarkSettings }
