@@ -13,7 +13,8 @@
   "dependencies": {
     "@linkdeck/bookmarks": "workspace:*",
     "@linkdeck/shared": "workspace:*",
-    "@linkdeck/ui": "workspace:*"
+    "@linkdeck/ui": "workspace:*",
+    "idb": "^8.0.4"
   },
   "peerDependencies": {
     "react": "^19.2.8"

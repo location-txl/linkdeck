@@ -34,6 +34,7 @@ export type NewTabBackground =
   | { kind: 'preset'; preset: BackgroundPreset }
   | { kind: 'custom'; imageDataUrl: string }
   | { kind: 'bing' }
+  | { kind: 'fixed-bing'; wallpaper: BingWallpaper }
 
 export type BingWallpaper = {
   date: string

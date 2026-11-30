@@ -41,12 +41,17 @@ function equal(left: unknown, right: unknown): boolean {
   return canonical(left) === canonical(right)
 }
 
+function isLocalBackground(value: unknown) {
+  const { kind } = normalizeNewTabBackground(value)
+  return kind === 'custom' || kind === 'fixed-bing'
+}
+
 function portableSnapshot(values: SettingsSnapshot): SettingsSnapshot {
   const snapshot: SettingsSnapshot = {}
   for (const key of keys) {
     if (values[key] === undefined) continue
     const value = settings[key](values[key])
-    if (key === newTabKeys.background && normalizeNewTabBackground(value).kind === 'custom') continue
+    if (key === newTabKeys.background && isLocalBackground(value)) continue
     if (value !== undefined) snapshot[key] = value
   }
   return snapshot
@@ -76,7 +81,7 @@ export async function syncSettings(
   const stored = await chrome.storage.local.get(keys)
   const local = portableSnapshot(stored)
   // 自定义图片由当前设备管理，其他设备仍可共享自己的背景选择。
-  const custom = normalizeNewTabBackground(stored[newTabKeys.background]).kind === 'custom'
+  const custom = isLocalBackground(stored[newTabKeys.background])
   if (custom && remote[newTabKeys.background] !== undefined) local[newTabKeys.background] = remote[newTabKeys.background]
   const choice = resolution && resolution.conflict.sha === file?.sha && equal(resolution.conflict.local, local)
     ? resolution.choice
