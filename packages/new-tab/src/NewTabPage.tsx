@@ -304,20 +304,13 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
 
   const firstBookmarkIndex = suggestions.findIndex((item) => item.kind === 'bookmark')
   const showDropdown = dropdownOpen && suggestions.length > 0
-  const hasBingImage = background.kind === 'bing' && Boolean(bingWallpaper?.imageUrl)
-  const backgroundAttr = background.kind === 'custom'
-    ? 'custom'
-    : hasBingImage
-      ? 'bing'
-      : background.kind === 'preset'
-        ? background.preset
-        : DEFAULT_NEW_TAB_BACKGROUND.preset
-  const backgroundStyle = background.kind === 'custom'
-    ? { backgroundImage: `url("${background.imageDataUrl}")` }
-    : hasBingImage
-      ? { backgroundImage: `url("${bingWallpaper!.imageUrl}")` }
-      : undefined
-  const bingCaption = hasBingImage ? (bingWallpaper?.copyright || bingWallpaper?.title || '') : ''
+  const displayedBing = background.kind === 'fixed-bing' ? background.wallpaper
+    : background.kind === 'bing' ? bingWallpaper : null
+  const imageUrl = background.kind === 'custom' ? background.imageDataUrl : displayedBing?.imageUrl
+  const backgroundAttr = background.kind === 'custom' ? 'custom' : displayedBing ? 'bing'
+    : background.kind === 'preset' ? background.preset : DEFAULT_NEW_TAB_BACKGROUND.preset
+  const backgroundStyle = imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined
+  const bingCaption = displayedBing?.copyright || displayedBing?.title
 
   return (
     <main className="newtab" data-bg={backgroundAttr} style={backgroundStyle}>
@@ -580,10 +573,10 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
         {bingCaption && (
           <>
             <span className="newtab-footer__sep" aria-hidden="true">·</span>
-            {bingWallpaper?.copyrightLink ? (
+            {displayedBing?.copyrightLink ? (
               <a
                 className="newtab-footer__link"
-                href={bingWallpaper.copyrightLink}
+                href={displayedBing.copyrightLink}
                 target="_blank"
                 rel="noreferrer"
               >

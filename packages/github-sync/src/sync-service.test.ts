@@ -120,12 +120,14 @@ describe('GitHubSyncService', () => {
     expect(writes).toHaveLength(1)
   })
 
-  it('creates an independent settings file for an old binding and merges changes from both devices', async () => {
+  it.each([
+    { kind: 'custom', imageDataUrl: 'data:image/png;base64,YQ==' },
+    { kind: 'fixed-bing', wallpaper: { date: '2026-11-30', imageUrl: 'https://www.bing.com/example.jpg' } },
+  ])('merges portable settings while preserving a $kind wallpaper on this device', async (wallpaper) => {
     await bind()
     const engine = 'linkdeck:new-tab:search-engine'
     const mode = 'linkdeck:tag-click-mode'
     const background = 'linkdeck:new-tab:background'
-    const wallpaper = { kind: 'custom', imageDataUrl: 'data:image/png;base64,YQ==' }
     settingsFile = undefined
     const legacy = { ...getStored() }
     delete legacy.settingsBaseline

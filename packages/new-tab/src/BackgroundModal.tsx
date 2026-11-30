@@ -1,6 +1,7 @@
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Icon } from '@linkdeck/ui/icon'
 import { Modal } from '@linkdeck/ui/modal'
+import { favoriteId, openWallpaperFavorites, photoSource, type WallpaperPhoto } from './wallpaperFavorites'
 import { readWallpaperFile } from './preferences'
 import {
   BACKGROUND_PRESETS,
@@ -21,6 +22,47 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const [favorites, setFavorites] = useState<{ id: string; photo: WallpaperPhoto }[]>([])
+  const currentPhoto: WallpaperPhoto | null = background.kind === 'bing' && bingWallpaper
+    ? { kind: 'fixed-bing', wallpaper: bingWallpaper }
+    : background.kind === 'custom' || background.kind === 'fixed-bing' ? background : null
+  const saved = currentPhoto && favorites.some(({ photo }) => photoSource(photo) === photoSource(currentPhoto))
+
+  useEffect(() => {
+    let active = true
+    void openWallpaperFavorites().then(async (database) => {
+      try {
+        const photos = await database.getAll('photos')
+        if (active) setFavorites(photos)
+      } finally {
+        database.close()
+      }
+    }).catch(() => {
+      if (active) setError('无法读取本机壁纸收藏。')
+    })
+    return () => { active = false }
+  }, [])
+
+  const changeFavorite = async (photo: WallpaperPhoto, remove: boolean) => {
+    setBusy(true)
+    setError(undefined)
+    try {
+      const id = await favoriteId(photo)
+      const database = await openWallpaperFavorites()
+      try {
+        if (remove) await database.delete('photos', id)
+        else await database.put('photos', { id, photo })
+        setFavorites(await database.getAll('photos'))
+      } finally {
+        database.close()
+      }
+    } catch {
+      setError('更新壁纸收藏失败，请检查本机存储空间后重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const apply = async (next: NewTabBackground) => {
     setBusy(true)
@@ -172,6 +214,33 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
             </div>
           )}
           <p className="bg-modal__note">支持 4 MB 以内的 JPG、PNG、WebP 或 AVIF 图片；仅保存在当前浏览器本地，不会上传或同步。</p>
+        </section>
+
+        <section className="bg-modal__section" aria-label="壁纸收藏">
+          <h3>壁纸收藏</h3>
+          {currentPhoto && (
+            <button className="button button--quiet" type="button" disabled={busy || Boolean(saved)}
+              onClick={() => void changeFavorite(currentPhoto, false)}>
+              {saved ? '当前壁纸已收藏' : '收藏当前壁纸'}
+            </button>
+          )}
+          {favorites.map(({ id, photo }, index) => {
+            const title = photo.kind === 'custom' ? `本地壁纸 ${index + 1}` : photo.wallpaper.title || photo.wallpaper.date
+            const selected = background.kind === photo.kind && currentPhoto && photoSource(currentPhoto) === photoSource(photo)
+            return (
+              <div className="bg-modal__upload-row" key={id}>
+                <button className={`bg-modal__preset ${selected ? 'bg-modal__preset--active' : ''}`}
+                  type="button" disabled={busy} aria-pressed={Boolean(selected)}
+                  onClick={() => void apply(photo)}>
+                  <img className="bg-modal__swatch" src={photoSource(photo)} alt="" loading="lazy" />
+                  <span>{title}</span>
+                </button>
+                <button className="button button--quiet" type="button" disabled={busy}
+                  aria-label={`取消收藏 ${title}`} onClick={() => void changeFavorite(photo, true)}>取消收藏</button>
+              </div>
+            )
+          })}
+          {!favorites.length && <p className="bg-modal__note">使用 Bing 或本地图片作为背景时，可以在这里收藏当前壁纸。</p>}
         </section>
 
         {error && <p className="form__error" role="alert">{error}</p>}
