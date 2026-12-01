@@ -1,6 +1,6 @@
 import { XBookmarkSettingsPanel } from '@linkdeck/bookmarks/x-bookmark-settings'
 import { SiteBookmarkSettingsPanel } from '@linkdeck/bookmarks/site-bookmark-settings'
-import { BookmarkSettingsPanel } from '@linkdeck/bookmarks/settings'
+import { BookmarkSettingsPanel, getAiPermissionDomain } from '@linkdeck/bookmarks/settings'
 import { isXBookmarkEnabled } from '@linkdeck/bookmarks/x-bookmark-preferences'
 import { getSiteBookmarkSettings } from '@linkdeck/bookmarks/site-bookmark-preferences'
 import type { TagClickMode } from '@linkdeck/bookmarks'
@@ -15,6 +15,8 @@ async function retainedNavigationDomains(): Promise<string[] | undefined> {
     .then((settings) => settings.enabled ? settings.rules.filter((rule) => rule.enabled).map(({ domain }) => domain) : [])
     .catch(() => undefined)
   if (ruleDomains === undefined) return undefined
+  const aiDomain = await getAiPermissionDomain()
+  if (aiDomain) ruleDomains.push(aiDomain)
   return await isXBookmarkEnabled().catch(() => false) ? [...ruleDomains, 'x.com'] : ruleDomains
 }
 
