@@ -29,6 +29,7 @@ import {
   type SearchEngineId,
   type SearchSuggestion,
 } from './types'
+import { loadWallhavenImage, wallpaperCredit, wallpaperImageUrl } from './wallpaperSources'
 
 export type NewTabPageProps = {
   syncStatus?: ReactNode
@@ -57,6 +58,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [background, setBackgroundState] = useState<NewTabBackground>(DEFAULT_NEW_TAB_BACKGROUND)
   const [bingWallpaper, setBingWallpaper] = useState<BingWallpaper | null>(null)
   const [bingRefreshing, setBingRefreshing] = useState(false)
+  const [wallhavenImage, setWallhavenImage] = useState<{ url: string; available: boolean } | null>(null)
   const [query, setQuery] = useState('')
   const [composing, setComposing] = useState(false)
   const [remoteResult, setRemoteResult] = useState<{
@@ -67,12 +69,14 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
-  const [backgroundOpen, setBackgroundOpen] = useState(false)
+  const [backgroundPicker, setBackgroundPicker] = useState<AbortController | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState<string>()
 
   const searchBoxRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const sourceWallpaper = background.kind === 'fixed-wallpaper' ? background.wallpaper : null
+  const wallhavenUrl = sourceWallpaper?.source === 'wallhaven' ? wallpaperImageUrl(sourceWallpaper) : undefined
 
   useEffect(() => {
     let alive = true
@@ -134,6 +138,21 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   }, [background.kind])
 
   useEffect(() => {
+    if (!wallhavenUrl) {
+      setWallhavenImage(null)
+      return
+    }
+    if (wallhavenImage?.url === wallhavenUrl) return
+
+    let active = true
+    void loadWallhavenImage(wallhavenUrl).then(
+      () => { if (active) setWallhavenImage({ url: wallhavenUrl, available: true }) },
+      () => { if (active) setWallhavenImage({ url: wallhavenUrl, available: false }) },
+    )
+    return () => { active = false }
+  }, [wallhavenUrl, wallhavenImage?.url])
+
+  useEffect(() => {
     if (composing) return
     const trimmed = query.trim()
     if (!trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed)) {
@@ -179,7 +198,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       }
     }
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      const hasModalOpen = pinPickerOpen || backgroundOpen || settingsOpen
+      const hasModalOpen = pinPickerOpen || backgroundPicker || settingsOpen
       if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k') {
         event.preventDefault()
         searchInputRef.current?.focus()
@@ -199,7 +218,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       window.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [backgroundOpen, pinPickerOpen, query, settingsOpen])
+  }, [backgroundPicker, pinPickerOpen, query, settingsOpen])
 
   const tagNames = useMemo(
     () => new Map(snapshot?.meta.tags.map((tag) => [tag.id, tag.name])),
@@ -236,12 +255,19 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     void setSearchEngine(next).catch((caught) => setError(errorMessage(caught)))
   }
 
-  const handleBackgroundChange = async (next: NewTabBackground) => {
+  const handleBackgroundChange = async (next: NewTabBackground, signal: AbortSignal) => {
+    if (signal.aborted) return
+    const nextWallhavenUrl = next.kind === 'fixed-wallpaper' && next.wallpaper.source === 'wallhaven'
+      ? wallpaperImageUrl(next.wallpaper) : undefined
+    if (nextWallhavenUrl) await loadWallhavenImage(nextWallhavenUrl)
     if (next.kind === 'bing') {
-      const loaded = await loadBingWallpaper()
-      setBingWallpaper(loaded)
+      const loaded = await loadBingWallpaper({ signal })
+      if (!signal.aborted) setBingWallpaper(loaded)
     }
+    if (signal.aborted) return
     await setNewTabBackground(next)
+    if (signal.aborted) return
+    setWallhavenImage(nextWallhavenUrl ? { url: nextWallhavenUrl, available: true } : null)
     setBackgroundState(next)
   }
 
@@ -306,11 +332,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const showDropdown = dropdownOpen && suggestions.length > 0
   const displayedBing = background.kind === 'fixed-bing' ? background.wallpaper
     : background.kind === 'bing' ? bingWallpaper : null
-  const imageUrl = background.kind === 'custom' ? background.imageDataUrl : displayedBing?.imageUrl
-  const backgroundAttr = background.kind === 'custom' ? 'custom' : displayedBing ? 'bing'
+  const wallhavenAvailable = wallhavenImage?.url === wallhavenUrl ? wallhavenImage?.available : undefined
+  const displayedSource = wallhavenUrl && !wallhavenAvailable ? null : sourceWallpaper
+  const imageUrl = background.kind === 'custom' ? background.imageDataUrl
+    : displayedSource ? wallpaperImageUrl(displayedSource) : displayedBing?.imageUrl
+  const backgroundAttr = background.kind === 'custom' || displayedSource ? 'custom' : displayedBing ? 'bing'
     : background.kind === 'preset' ? background.preset : DEFAULT_NEW_TAB_BACKGROUND.preset
   const backgroundStyle = imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined
-  const bingCaption = displayedBing?.copyright || displayedBing?.title
+  const credit = displayedSource ? wallpaperCredit(displayedSource)
+    : { label: displayedBing?.copyright || displayedBing?.title, url: displayedBing?.copyrightLink }
+  const pageError = error ?? (wallhavenAvailable === false
+    ? '无法显示已保存的 Wallhaven 壁纸，可在背景设置中重新选择。' : undefined)
 
   return (
     <main className="newtab" data-bg={backgroundAttr} style={backgroundStyle}>
@@ -324,7 +356,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           <button
             className="newtab-ghost-btn"
             type="button"
-            onClick={() => setBackgroundOpen(true)}
+            onClick={() => setBackgroundPicker((picker) => picker ?? new AbortController())}
             aria-label="背景设置"
             title="背景设置"
           >
@@ -361,13 +393,15 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       </header>
 
       <section className="newtab-stage">
-        {error && (
+        {pageError && (
           <div className="message message--error newtab-alert" role="alert">
             <Icon name="warning" size={15} />
-            <span>{error}</span>
-            <button className="message__close" type="button" onClick={() => setError(undefined)} aria-label="关闭提示">
-              <Icon name="close" size={14} />
-            </button>
+            <span>{pageError}</span>
+            {error && (
+              <button className="message__close" type="button" onClick={() => setError(undefined)} aria-label="关闭提示">
+                <Icon name="close" size={14} />
+              </button>
+            )}
           </div>
         )}
 
@@ -570,20 +604,20 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           <Icon name="globe" size={12} />
           <span>网站图标会从 favicon.im 获取</span>
         </span>
-        {bingCaption && (
+        {credit.label && (
           <>
             <span className="newtab-footer__sep" aria-hidden="true">·</span>
-            {displayedBing?.copyrightLink ? (
+            {credit.url ? (
               <a
                 className="newtab-footer__link"
-                href={displayedBing.copyrightLink}
+                href={credit.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                {bingCaption}
+                {credit.label}
               </a>
             ) : (
-              <span className="newtab-footer__item">{bingCaption}</span>
+              <span className="newtab-footer__item">{credit.label}</span>
             )}
           </>
         )}
@@ -610,13 +644,16 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           onTogglePin={togglePin}
         />
       )}
-      {backgroundOpen && (
+      {backgroundPicker && (
         <BackgroundModal
           background={background}
           bingWallpaper={bingWallpaper}
-          onSelect={handleBackgroundChange}
+          onSelect={(next) => handleBackgroundChange(next, backgroundPicker.signal)}
           onRefreshBing={handleRefreshBingWallpaper}
-          onClose={() => setBackgroundOpen(false)}
+          onClose={() => {
+            backgroundPicker.abort()
+            setBackgroundPicker(null)
+          }}
         />
       )}
       {settingsOpen && renderSettings({ onClose: () => setSettingsOpen(false) })}

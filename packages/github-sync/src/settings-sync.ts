@@ -43,7 +43,7 @@ function equal(left: unknown, right: unknown): boolean {
 
 function isLocalBackground(value: unknown) {
   const { kind } = normalizeNewTabBackground(value)
-  return kind === 'custom' || kind === 'fixed-bing'
+  return kind === 'custom' || kind === 'fixed-bing' || kind === 'fixed-wallpaper'
 }
 
 function portableSnapshot(values: SettingsSnapshot): SettingsSnapshot {

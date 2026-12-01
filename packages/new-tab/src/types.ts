@@ -35,6 +35,13 @@ export type NewTabBackground =
   | { kind: 'custom'; imageDataUrl: string }
   | { kind: 'bing' }
   | { kind: 'fixed-bing'; wallpaper: BingWallpaper }
+  | { kind: 'fixed-wallpaper'; wallpaper: SourceWallpaper }
+
+export type UnsplashWallpaperId = 'mountain-lake' | 'sand-dunes' | 'misty-coast'
+
+export type SourceWallpaper =
+  | { source: 'unsplash'; id: UnsplashWallpaperId }
+  | { source: 'wallhaven'; id: string; format: 'jpg' | 'png' }
 
 export type BingWallpaper = {
   date: string

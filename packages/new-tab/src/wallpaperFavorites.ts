@@ -1,13 +1,16 @@
 import { openDB, type DBSchema } from 'idb'
 import type { NewTabBackground } from './types'
+import { wallpaperImageUrl } from './wallpaperSources'
 
-export type WallpaperPhoto = Extract<NewTabBackground, { kind: 'fixed-bing' | 'custom' }>
+export type WallpaperPhoto = Extract<NewTabBackground, { kind: 'fixed-bing' | 'fixed-wallpaper' | 'custom' }>
 interface WallpaperDatabase extends DBSchema {
   photos: { key: string; value: { id: string; photo: WallpaperPhoto } }
 }
 
 export function photoSource(photo: WallpaperPhoto) {
-  return photo.kind === 'custom' ? photo.imageDataUrl : photo.wallpaper.imageUrl
+  if (photo.kind === 'custom') return photo.imageDataUrl
+  if (photo.kind === 'fixed-wallpaper') return wallpaperImageUrl(photo.wallpaper)
+  return photo.wallpaper.imageUrl
 }
 
 export async function openWallpaperFavorites() {

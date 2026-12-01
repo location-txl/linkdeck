@@ -1,11 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
-import { installChromeMock, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
+import { installChromeMock, permissionsRequest, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
 import { BING_WALLPAPER_API_URL, buildBingWallpaperApiUrl } from './bingWallpaper'
 import { NewTabPage } from './NewTabPage'
-import { getNewTabBackground, getSearchEngine } from './preferences'
+import { getNewTabBackground, getSearchEngine, setNewTabBackground } from './preferences'
+import { WALLHAVEN_API_URL } from './wallpaperSources'
+
+const wallhavenPhoto = {
+  id: '49w8od', purity: 'sfw', resolution: '1920x1080',
+  path: 'https://w.wallhaven.cc/full/49/wallhaven-49w8od.jpg',
+  thumbs: { small: 'https://th.wallhaven.cc/small/49/49w8od.jpg' },
+}
+
+const wallhavenBackground = {
+  kind: 'fixed-wallpaper', wallpaper: { source: 'wallhaven', id: wallhavenPhoto.id, format: 'jpg' },
+} as const
+
+function mockWallpaperImage() {
+  const decode = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+  vi.stubGlobal('Image', class {
+    src = ''
+    decode = decode
+    removeAttribute = vi.fn()
+  })
+  return decode
+}
 
 async function seedBookmarks() {
   await bookmarkRepository.importSnapshot({
@@ -41,7 +62,7 @@ describe('NewTabPage', () => {
     installChromeMock()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(['', []]), { status: 200 }))
   })
-  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('renders pinned bookmarks ordered by pinnedAt and supports unpinning and pinning via modal', async () => {
     await seedBookmarks()
@@ -171,6 +192,123 @@ describe('NewTabPage', () => {
     await user.click(suggestionButton)
 
     expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://www.google.com/search?q=vite%20config' })
+  })
+
+  it('applies both wallpaper sources and requests Wallhaven only after user approval', async () => {
+    const decode = mockWallpaperImage()
+    const user = userEvent.setup()
+    const { unmount } = renderNewTabPage()
+    await user.click(screen.getByRole('button', { name: '背景设置' }))
+    const sources = within(screen.getByRole('region', { name: '壁纸来源' }))
+    await user.click(sources.getByRole('button', { name: 'Unsplash' }))
+    await user.click(sources.getByRole('button', { name: '应用 山间湖泊' }))
+    expect(await screen.findByRole('link', { name: 'Jonny Gios / Unsplash' })).toHaveAttribute('href', expect.stringContaining('unsplash.com/photos/'))
+    expect(permissionsRequest).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+
+    permissionsRequest.mockResolvedValueOnce(false)
+    await user.click(sources.getByRole('button', { name: 'Wallhaven' }))
+    expect(await sources.findByRole('alert')).toHaveTextContent('需要允许访问 wallhaven.cc')
+    expect(fetch).not.toHaveBeenCalled()
+    expect((await getNewTabBackground()).kind).toBe('fixed-wallpaper')
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ data: [
+      { ...wallhavenPhoto, thumbs: { small: 'https://other.example/image.jpg' } },
+      { ...wallhavenPhoto, purity: 'nsfw' },
+      wallhavenPhoto,
+    ] })))
+    await user.click(sources.getByRole('button', { name: '加载壁纸' }))
+    expect(permissionsRequest).toHaveBeenLastCalledWith({ origins: ['https://wallhaven.cc/*'] })
+    expect(fetch).toHaveBeenCalledWith(WALLHAVEN_API_URL, { credentials: 'omit', signal: expect.any(AbortSignal) })
+    const photo = await sources.findByRole('button', { name: '应用 Wallhaven 49w8od' })
+    decode.mockRejectedValueOnce(new Error('Image failed to load'))
+    await user.click(photo)
+    const dialog = within(screen.getByRole('dialog', { name: '背景设置' }))
+    expect(await dialog.findByText('无法加载 Wallhaven 原图，请重试或选择其他壁纸。')).toBeInTheDocument()
+    expect(await getNewTabBackground()).toEqual({ kind: 'fixed-wallpaper', wallpaper: { source: 'unsplash', id: 'mountain-lake' } })
+
+    await user.click(photo)
+    expect(await screen.findByRole('link', { name: '图片来源：Wallhaven' })).toHaveAttribute('href', 'https://wallhaven.cc/w/49w8od')
+    expect(await getNewTabBackground()).toEqual(wallhavenBackground)
+
+    unmount()
+    renderNewTabPage()
+    expect(await screen.findByRole('link', { name: '图片来源：Wallhaven' })).toBeInTheDocument()
+    expect(document.querySelector('main.newtab')).toHaveStyle({ backgroundImage: `url("${wallhavenPhoto.path}")` })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a usable default background when a saved Wallhaven image no longer loads', async () => {
+    mockWallpaperImage().mockRejectedValueOnce(new Error('Image failed to load'))
+    await setNewTabBackground(wallhavenBackground)
+    renderNewTabPage()
+
+    expect(await screen.findByText('无法显示已保存的 Wallhaven 壁纸，可在背景设置中重新选择。')).toBeInTheDocument()
+    expect(document.querySelector('main.newtab')).toHaveAttribute('data-bg', 'mesh-aurora')
+    expect(screen.queryByRole('link', { name: '图片来源：Wallhaven' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '背景设置' })).toBeEnabled()
+    expect(await getNewTabBackground()).toEqual(wallhavenBackground)
+  })
+
+  it.each([false, true])('keeps the newer background after a closed picker finishes loading an older image (repeated open: %j)', async (repeatedOpen) => {
+    const user = userEvent.setup()
+    let finishLoading!: () => void
+    const decode = mockWallpaperImage().mockReturnValueOnce(new Promise<void>((resolve) => { finishLoading = resolve }))
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ data: [wallhavenPhoto] })))
+    renderNewTabPage()
+
+    const openPicker = async () => {
+      await user.click(screen.getByRole('button', { name: '背景设置' }))
+      return within(screen.getByRole('region', { name: '壁纸来源' }))
+    }
+    const first = await openPicker()
+    await user.click(first.getByRole('button', { name: 'Wallhaven' }))
+    await user.click(await first.findByRole('button', { name: '应用 Wallhaven 49w8od' }))
+    expect(decode).toHaveBeenCalledTimes(1)
+    if (repeatedOpen) {
+      const settings = screen.getByRole('button', { name: '背景设置' })
+      for (let count = 0; count < 40 && document.activeElement !== settings; count++) await user.tab()
+      expect(settings).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByRole('dialog', { name: '背景设置' })).toBeInTheDocument()
+    }
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '背景设置' })).not.toBeInTheDocument()
+
+    const second = await openPicker()
+    await user.click(second.getByRole('button', { name: 'Unsplash' }))
+    await user.click(second.getByRole('button', { name: '应用 山间湖泊' }))
+    await screen.findByRole('link', { name: 'Jonny Gios / Unsplash' })
+
+    await act(async () => finishLoading())
+    expect(await getNewTabBackground()).toEqual({ kind: 'fixed-wallpaper', wallpaper: { source: 'unsplash', id: 'mountain-lake' } })
+    expect(screen.getByRole('link', { name: 'Jonny Gios / Unsplash' })).toBeInTheDocument()
+  })
+
+  it('keeps the last Wallhaven batch and enables retry after a request timeout', async () => {
+    const user = userEvent.setup()
+    const deadline = new AbortController()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [wallhavenPhoto] })))
+      .mockImplementationOnce((_, options) => new Promise((_, reject) => {
+        const signal = options?.signal
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }))
+    renderNewTabPage()
+    await user.click(screen.getByRole('button', { name: '背景设置' }))
+    const sources = within(screen.getByRole('region', { name: '壁纸来源' }))
+    await user.click(sources.getByRole('button', { name: 'Wallhaven' }))
+    const previous = await sources.findByRole('button', { name: '应用 Wallhaven 49w8od' })
+
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    const refresh = sources.getByRole('button', { name: '换一批' })
+    await user.click(refresh)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(refresh).toBeDisabled()
+    deadline.abort(new DOMException('timeout', 'TimeoutError'))
+    expect(await sources.findByRole('alert')).toHaveTextContent('Wallhaven 响应超时')
+    expect(previous).toBeEnabled()
+    expect(refresh).toBeEnabled()
   })
 
   it('keeps the selected bookmark when remote suggestions arrive', async () => {

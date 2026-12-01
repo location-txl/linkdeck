@@ -123,6 +123,8 @@ describe('GitHubSyncService', () => {
   it.each([
     { kind: 'custom', imageDataUrl: 'data:image/png;base64,YQ==' },
     { kind: 'fixed-bing', wallpaper: { date: '2026-11-30', imageUrl: 'https://www.bing.com/example.jpg' } },
+    { kind: 'fixed-wallpaper', wallpaper: { source: 'wallhaven', id: '49w8od', format: 'jpg' } },
+    { kind: 'fixed-wallpaper', wallpaper: { source: 'unsplash', id: 'mountain-lake' } },
   ])('merges portable settings while preserving a $kind wallpaper on this device', async (wallpaper) => {
     await bind()
     const engine = 'linkdeck:new-tab:search-engine'
