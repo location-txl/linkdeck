@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
 import { installChromeMock, permissionsRequest, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
@@ -248,6 +248,34 @@ describe('NewTabPage', () => {
     expect(screen.queryByRole('link', { name: '图片来源：Wallhaven' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '背景设置' })).toBeEnabled()
     expect(await getNewTabBackground()).toEqual(wallhavenBackground)
+  })
+
+  it('keeps the newer background after a closed picker finishes loading an older image', async () => {
+    const user = userEvent.setup()
+    let finishLoading!: () => void
+    const decode = mockWallpaperImage().mockReturnValueOnce(new Promise<void>((resolve) => { finishLoading = resolve }))
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ data: [wallhavenPhoto] })))
+    renderNewTabPage()
+
+    const openPicker = async () => {
+      await user.click(screen.getByRole('button', { name: '背景设置' }))
+      return within(screen.getByRole('region', { name: '壁纸来源' }))
+    }
+    const first = await openPicker()
+    await user.click(first.getByRole('button', { name: 'Wallhaven' }))
+    await user.click(await first.findByRole('button', { name: '应用 Wallhaven 49w8od' }))
+    expect(decode).toHaveBeenCalledTimes(1)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: '背景设置' })).not.toBeInTheDocument()
+
+    const second = await openPicker()
+    await user.click(second.getByRole('button', { name: 'Unsplash' }))
+    await user.click(second.getByRole('button', { name: '应用 山间湖泊' }))
+    await screen.findByRole('link', { name: 'Jonny Gios / Unsplash' })
+
+    await act(async () => finishLoading())
+    expect(await getNewTabBackground()).toEqual({ kind: 'fixed-wallpaper', wallpaper: { source: 'unsplash', id: 'mountain-lake' } })
+    expect(screen.getByRole('link', { name: 'Jonny Gios / Unsplash' })).toBeInTheDocument()
   })
 
   it('keeps the last Wallhaven batch and enables retry after a request timeout', async () => {

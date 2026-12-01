@@ -69,7 +69,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
-  const [backgroundOpen, setBackgroundOpen] = useState(false)
+  const [backgroundPicker, setBackgroundPicker] = useState<AbortController | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -198,7 +198,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       }
     }
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      const hasModalOpen = pinPickerOpen || backgroundOpen || settingsOpen
+      const hasModalOpen = pinPickerOpen || backgroundPicker || settingsOpen
       if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k') {
         event.preventDefault()
         searchInputRef.current?.focus()
@@ -218,7 +218,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       window.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [backgroundOpen, pinPickerOpen, query, settingsOpen])
+  }, [backgroundPicker, pinPickerOpen, query, settingsOpen])
 
   const tagNames = useMemo(
     () => new Map(snapshot?.meta.tags.map((tag) => [tag.id, tag.name])),
@@ -255,15 +255,18 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     void setSearchEngine(next).catch((caught) => setError(errorMessage(caught)))
   }
 
-  const handleBackgroundChange = async (next: NewTabBackground) => {
+  const handleBackgroundChange = async (next: NewTabBackground, signal: AbortSignal) => {
+    if (signal.aborted) return
     const nextWallhavenUrl = next.kind === 'fixed-wallpaper' && next.wallpaper.source === 'wallhaven'
       ? wallpaperImageUrl(next.wallpaper) : undefined
     if (nextWallhavenUrl) await loadWallhavenImage(nextWallhavenUrl)
     if (next.kind === 'bing') {
-      const loaded = await loadBingWallpaper()
-      setBingWallpaper(loaded)
+      const loaded = await loadBingWallpaper({ signal })
+      if (!signal.aborted) setBingWallpaper(loaded)
     }
+    if (signal.aborted) return
     await setNewTabBackground(next)
+    if (signal.aborted) return
     setWallhavenImage(nextWallhavenUrl ? { url: nextWallhavenUrl, available: true } : null)
     setBackgroundState(next)
   }
@@ -353,7 +356,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           <button
             className="newtab-ghost-btn"
             type="button"
-            onClick={() => setBackgroundOpen(true)}
+            onClick={() => setBackgroundPicker(new AbortController())}
             aria-label="背景设置"
             title="背景设置"
           >
@@ -641,13 +644,16 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           onTogglePin={togglePin}
         />
       )}
-      {backgroundOpen && (
+      {backgroundPicker && (
         <BackgroundModal
           background={background}
           bingWallpaper={bingWallpaper}
-          onSelect={handleBackgroundChange}
+          onSelect={(next) => handleBackgroundChange(next, backgroundPicker.signal)}
           onRefreshBing={handleRefreshBingWallpaper}
-          onClose={() => setBackgroundOpen(false)}
+          onClose={() => {
+            backgroundPicker.abort()
+            setBackgroundPicker(null)
+          }}
         />
       )}
       {settingsOpen && renderSettings({ onClose: () => setSettingsOpen(false) })}
