@@ -5,8 +5,28 @@ import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
 import { installChromeMock, permissionsRequest, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
 import { BING_WALLPAPER_API_URL, buildBingWallpaperApiUrl } from './bingWallpaper'
 import { NewTabPage } from './NewTabPage'
-import { getNewTabBackground, getSearchEngine } from './preferences'
+import { getNewTabBackground, getSearchEngine, setNewTabBackground } from './preferences'
 import { WALLHAVEN_API_URL } from './wallpaperSources'
+
+const wallhavenPhoto = {
+  id: '49w8od', purity: 'sfw', resolution: '1920x1080',
+  path: 'https://w.wallhaven.cc/full/49/wallhaven-49w8od.jpg',
+  thumbs: { small: 'https://th.wallhaven.cc/small/49/49w8od.jpg' },
+}
+
+const wallhavenBackground = {
+  kind: 'fixed-wallpaper', wallpaper: { source: 'wallhaven', id: wallhavenPhoto.id, format: 'jpg' },
+} as const
+
+function mockWallpaperImage() {
+  const decode = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+  vi.stubGlobal('Image', class {
+    src = ''
+    decode = decode
+    removeAttribute = vi.fn()
+  })
+  return decode
+}
 
 async function seedBookmarks() {
   await bookmarkRepository.importSnapshot({
@@ -42,7 +62,7 @@ describe('NewTabPage', () => {
     installChromeMock()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(['', []]), { status: 200 }))
   })
-  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('renders pinned bookmarks ordered by pinnedAt and supports unpinning and pinning via modal', async () => {
     await seedBookmarks()
@@ -175,6 +195,7 @@ describe('NewTabPage', () => {
   })
 
   it('applies both wallpaper sources and requests Wallhaven only after user approval', async () => {
+    const decode = mockWallpaperImage()
     const user = userEvent.setup()
     const { unmount } = renderNewTabPage()
     await user.click(screen.getByRole('button', { name: '背景设置' }))
@@ -191,30 +212,68 @@ describe('NewTabPage', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect((await getNewTabBackground()).kind).toBe('fixed-wallpaper')
 
-    const data = {
-      id: '49w8od', purity: 'sfw', resolution: '1920x1080',
-      path: 'https://w.wallhaven.cc/full/49/wallhaven-49w8od.jpg',
-      thumbs: { small: 'https://th.wallhaven.cc/small/49/49w8od.jpg' },
-    }
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ data: [
-      { ...data, thumbs: { small: 'https://other.example/image.jpg' } },
-      { ...data, purity: 'nsfw' },
-      data,
+      { ...wallhavenPhoto, thumbs: { small: 'https://other.example/image.jpg' } },
+      { ...wallhavenPhoto, purity: 'nsfw' },
+      wallhavenPhoto,
     ] })))
     await user.click(sources.getByRole('button', { name: '加载壁纸' }))
     expect(permissionsRequest).toHaveBeenLastCalledWith({ origins: ['https://wallhaven.cc/*'] })
     expect(fetch).toHaveBeenCalledWith(WALLHAVEN_API_URL, { credentials: 'omit', signal: expect.any(AbortSignal) })
-    await user.click(await sources.findByRole('button', { name: '应用 Wallhaven 49w8od' }))
+    const photo = await sources.findByRole('button', { name: '应用 Wallhaven 49w8od' })
+    decode.mockRejectedValueOnce(new Error('Image failed to load'))
+    await user.click(photo)
+    const dialog = within(screen.getByRole('dialog', { name: '背景设置' }))
+    expect(await dialog.findByText('无法加载 Wallhaven 原图，请重试或选择其他壁纸。')).toBeInTheDocument()
+    expect(await getNewTabBackground()).toEqual({ kind: 'fixed-wallpaper', wallpaper: { source: 'unsplash', id: 'mountain-lake' } })
+
+    await user.click(photo)
     expect(await screen.findByRole('link', { name: '图片来源：Wallhaven' })).toHaveAttribute('href', 'https://wallhaven.cc/w/49w8od')
-    expect(await getNewTabBackground()).toEqual({
-      kind: 'fixed-wallpaper', wallpaper: { source: 'wallhaven', id: '49w8od', format: 'jpg' },
-    })
+    expect(await getNewTabBackground()).toEqual(wallhavenBackground)
 
     unmount()
     renderNewTabPage()
     expect(await screen.findByRole('link', { name: '图片来源：Wallhaven' })).toBeInTheDocument()
-    expect(document.querySelector('main.newtab')).toHaveStyle({ backgroundImage: `url("${data.path}")` })
+    expect(document.querySelector('main.newtab')).toHaveStyle({ backgroundImage: `url("${wallhavenPhoto.path}")` })
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a usable default background when a saved Wallhaven image no longer loads', async () => {
+    mockWallpaperImage().mockRejectedValueOnce(new Error('Image failed to load'))
+    await setNewTabBackground(wallhavenBackground)
+    renderNewTabPage()
+
+    expect(await screen.findByText('无法显示已保存的 Wallhaven 壁纸，可在背景设置中重新选择。')).toBeInTheDocument()
+    expect(document.querySelector('main.newtab')).toHaveAttribute('data-bg', 'mesh-aurora')
+    expect(screen.queryByRole('link', { name: '图片来源：Wallhaven' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '背景设置' })).toBeEnabled()
+    expect(await getNewTabBackground()).toEqual(wallhavenBackground)
+  })
+
+  it('keeps the last Wallhaven batch and enables retry after a request timeout', async () => {
+    const user = userEvent.setup()
+    const deadline = new AbortController()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [wallhavenPhoto] })))
+      .mockImplementationOnce((_, options) => new Promise((_, reject) => {
+        const signal = options?.signal
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }))
+    renderNewTabPage()
+    await user.click(screen.getByRole('button', { name: '背景设置' }))
+    const sources = within(screen.getByRole('region', { name: '壁纸来源' }))
+    await user.click(sources.getByRole('button', { name: 'Wallhaven' }))
+    const previous = await sources.findByRole('button', { name: '应用 Wallhaven 49w8od' })
+
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    const refresh = sources.getByRole('button', { name: '换一批' })
+    await user.click(refresh)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(refresh).toBeDisabled()
+    deadline.abort(new DOMException('timeout', 'TimeoutError'))
+    expect(await sources.findByRole('alert')).toHaveTextContent('Wallhaven 响应超时')
+    expect(previous).toBeEnabled()
+    expect(refresh).toBeEnabled()
   })
 
   it('keeps the selected bookmark when remote suggestions arrive', async () => {

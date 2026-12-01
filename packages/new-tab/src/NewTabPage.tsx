@@ -29,7 +29,7 @@ import {
   type SearchEngineId,
   type SearchSuggestion,
 } from './types'
-import { wallpaperCredit, wallpaperImageUrl } from './wallpaperSources'
+import { loadWallhavenImage, wallpaperCredit, wallpaperImageUrl } from './wallpaperSources'
 
 export type NewTabPageProps = {
   syncStatus?: ReactNode
@@ -58,6 +58,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [background, setBackgroundState] = useState<NewTabBackground>(DEFAULT_NEW_TAB_BACKGROUND)
   const [bingWallpaper, setBingWallpaper] = useState<BingWallpaper | null>(null)
   const [bingRefreshing, setBingRefreshing] = useState(false)
+  const [wallhavenImage, setWallhavenImage] = useState<{ url: string; available: boolean } | null>(null)
   const [query, setQuery] = useState('')
   const [composing, setComposing] = useState(false)
   const [remoteResult, setRemoteResult] = useState<{
@@ -74,6 +75,8 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
 
   const searchBoxRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const sourceWallpaper = background.kind === 'fixed-wallpaper' ? background.wallpaper : null
+  const wallhavenUrl = sourceWallpaper?.source === 'wallhaven' ? wallpaperImageUrl(sourceWallpaper) : undefined
 
   useEffect(() => {
     let alive = true
@@ -133,6 +136,21 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       .catch(() => undefined)
     return () => controller.abort()
   }, [background.kind])
+
+  useEffect(() => {
+    if (!wallhavenUrl) {
+      setWallhavenImage(null)
+      return
+    }
+    if (wallhavenImage?.url === wallhavenUrl) return
+
+    let active = true
+    void loadWallhavenImage(wallhavenUrl).then(
+      () => { if (active) setWallhavenImage({ url: wallhavenUrl, available: true }) },
+      () => { if (active) setWallhavenImage({ url: wallhavenUrl, available: false }) },
+    )
+    return () => { active = false }
+  }, [wallhavenUrl, wallhavenImage?.url])
 
   useEffect(() => {
     if (composing) return
@@ -238,11 +256,15 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   }
 
   const handleBackgroundChange = async (next: NewTabBackground) => {
+    const nextWallhavenUrl = next.kind === 'fixed-wallpaper' && next.wallpaper.source === 'wallhaven'
+      ? wallpaperImageUrl(next.wallpaper) : undefined
+    if (nextWallhavenUrl) await loadWallhavenImage(nextWallhavenUrl)
     if (next.kind === 'bing') {
       const loaded = await loadBingWallpaper()
       setBingWallpaper(loaded)
     }
     await setNewTabBackground(next)
+    setWallhavenImage(nextWallhavenUrl ? { url: nextWallhavenUrl, available: true } : null)
     setBackgroundState(next)
   }
 
@@ -307,14 +329,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const showDropdown = dropdownOpen && suggestions.length > 0
   const displayedBing = background.kind === 'fixed-bing' ? background.wallpaper
     : background.kind === 'bing' ? bingWallpaper : null
-  const sourceWallpaper = background.kind === 'fixed-wallpaper' ? background.wallpaper : null
+  const wallhavenAvailable = wallhavenImage?.url === wallhavenUrl ? wallhavenImage?.available : undefined
+  const displayedSource = wallhavenUrl && !wallhavenAvailable ? null : sourceWallpaper
   const imageUrl = background.kind === 'custom' ? background.imageDataUrl
-    : sourceWallpaper ? wallpaperImageUrl(sourceWallpaper) : displayedBing?.imageUrl
-  const backgroundAttr = background.kind === 'custom' || sourceWallpaper ? 'custom' : displayedBing ? 'bing'
+    : displayedSource ? wallpaperImageUrl(displayedSource) : displayedBing?.imageUrl
+  const backgroundAttr = background.kind === 'custom' || displayedSource ? 'custom' : displayedBing ? 'bing'
     : background.kind === 'preset' ? background.preset : DEFAULT_NEW_TAB_BACKGROUND.preset
   const backgroundStyle = imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined
-  const credit = sourceWallpaper ? wallpaperCredit(sourceWallpaper)
+  const credit = displayedSource ? wallpaperCredit(displayedSource)
     : { label: displayedBing?.copyright || displayedBing?.title, url: displayedBing?.copyrightLink }
+  const pageError = error ?? (wallhavenAvailable === false
+    ? '无法显示已保存的 Wallhaven 壁纸，可在背景设置中重新选择。' : undefined)
 
   return (
     <main className="newtab" data-bg={backgroundAttr} style={backgroundStyle}>
@@ -365,13 +390,15 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       </header>
 
       <section className="newtab-stage">
-        {error && (
+        {pageError && (
           <div className="message message--error newtab-alert" role="alert">
             <Icon name="warning" size={15} />
-            <span>{error}</span>
-            <button className="message__close" type="button" onClick={() => setError(undefined)} aria-label="关闭提示">
-              <Icon name="close" size={14} />
-            </button>
+            <span>{pageError}</span>
+            {error && (
+              <button className="message__close" type="button" onClick={() => setError(undefined)} aria-label="关闭提示">
+                <Icon name="close" size={14} />
+              </button>
+            )}
           </div>
         )}
 
