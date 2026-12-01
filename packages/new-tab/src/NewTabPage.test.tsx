@@ -250,7 +250,7 @@ describe('NewTabPage', () => {
     expect(await getNewTabBackground()).toEqual(wallhavenBackground)
   })
 
-  it('keeps the newer background after a closed picker finishes loading an older image', async () => {
+  it.each([false, true])('keeps the newer background after a closed picker finishes loading an older image (repeated open: %j)', async (repeatedOpen) => {
     const user = userEvent.setup()
     let finishLoading!: () => void
     const decode = mockWallpaperImage().mockReturnValueOnce(new Promise<void>((resolve) => { finishLoading = resolve }))
@@ -265,6 +265,13 @@ describe('NewTabPage', () => {
     await user.click(first.getByRole('button', { name: 'Wallhaven' }))
     await user.click(await first.findByRole('button', { name: '应用 Wallhaven 49w8od' }))
     expect(decode).toHaveBeenCalledTimes(1)
+    if (repeatedOpen) {
+      const settings = screen.getByRole('button', { name: '背景设置' })
+      for (let count = 0; count < 40 && document.activeElement !== settings; count++) await user.tab()
+      expect(settings).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByRole('dialog', { name: '背景设置' })).toBeInTheDocument()
+    }
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: '背景设置' })).not.toBeInTheDocument()
 

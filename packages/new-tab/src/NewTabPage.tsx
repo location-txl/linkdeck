@@ -356,7 +356,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           <button
             className="newtab-ghost-btn"
             type="button"
-            onClick={() => setBackgroundPicker(new AbortController())}
+            onClick={() => setBackgroundPicker((picker) => picker ?? new AbortController())}
             aria-label="背景设置"
             title="背景设置"
           >
