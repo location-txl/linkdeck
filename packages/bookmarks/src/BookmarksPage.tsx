@@ -6,7 +6,7 @@ import { Modal } from '@linkdeck/ui/modal'
 import { getHostname, UserFacingError } from '@linkdeck/shared'
 import { openBookmark } from '@linkdeck/shared/browser'
 import { TagFilterBar } from './TagFilterBar'
-import { TagInput } from './TagInput'
+import { BookmarkFormModal } from './BookmarkFormModal'
 import { getCurrentPageDraft } from './chrome-api'
 import { bookmarkRepository } from './bookmark-repository'
 import { subscribeTagClickMode, getTagClickMode, getTagFilter, setTagClickMode, setTagFilter as saveTagFilter } from './preferences'
@@ -38,7 +38,7 @@ export type BookmarksPageProps = {
 }
 
 type BookmarkModalState =
-  | { mode: 'create'; initial: BookmarkDraft }
+  | { mode: 'create'; initial: BookmarkDraft; tabId?: number }
   | { mode: 'edit'; bookmark: Bookmark; initial: BookmarkDraft }
 
 type TagFormState =
@@ -233,8 +233,8 @@ export function BookmarksPage({ view = 'popup', syncStatus, onOpenManager, onOpe
   const openCurrentPageForm = async () => {
     setError(undefined)
     try {
-      const draft = await getCurrentPageDraft()
-      setBookmarkModal({ mode: 'create', initial: { ...draft, tagIds: tagFilter.untaggedOnly ? [] : tagFilter.tagIds } })
+      const { tabId, ...draft } = await getCurrentPageDraft()
+      setBookmarkModal({ mode: 'create', tabId, initial: { ...draft, tagIds: tagFilter.untaggedOnly ? [] : tagFilter.tagIds } })
     } catch (caught) {
       setError(errorMessage(caught))
     }
@@ -360,7 +360,7 @@ export function BookmarksPage({ view = 'popup', syncStatus, onOpenManager, onOpe
 
       <footer className="privacy-note"><Icon name="globe" size={14} /><span>网站图标会从 favicon.im 获取</span></footer>
 
-      {bookmarkModal && <BookmarkFormModal key={bookmarkModal.mode === 'edit' ? bookmarkModal.bookmark.id : 'create'} mode={bookmarkModal.mode} initial={bookmarkModal.initial} tags={snapshot.meta.tags} onClose={() => setBookmarkModal(undefined)} onSave={saveBookmark} onRequestDelete={bookmarkModal.mode === 'edit' ? () => { setDeleteTarget(bookmarkModal.bookmark); setBookmarkModal(undefined) } : undefined} />}
+      {bookmarkModal && <BookmarkFormModal key={bookmarkModal.mode === 'edit' ? bookmarkModal.bookmark.id : 'create'} mode={bookmarkModal.mode} tabId={bookmarkModal.mode === 'create' ? bookmarkModal.tabId : undefined} initial={bookmarkModal.initial} tags={snapshot.meta.tags} onClose={() => setBookmarkModal(undefined)} onSave={saveBookmark} onRequestDelete={bookmarkModal.mode === 'edit' ? () => { setDeleteTarget(bookmarkModal.bookmark); setBookmarkModal(undefined) } : undefined} />}
       {settingsOpen && renderSettings({ mode: tagClickMode, onSelectMode: selectTagClickMode, onClose: () => setSettingsOpen(false) })}
       {dataManagerOpen && renderDataManager({ snapshot, onClose: () => setDataManagerOpen(false), onExported: (filename) => { setDataManagerOpen(false); setNotice(`已导出 ${filename}。`) }, onImport: importData })}
       {tagManagerOpen && <TagManagerModal tags={snapshot.meta.tags} bookmarks={snapshot.bookmarks} onClose={() => setTagManagerOpen(false)} onAdd={() => { setTagManagerOpen(false); setTagForm({ mode: 'create' }) }} onEdit={(tag) => { setTagManagerOpen(false); setTagForm({ mode: 'edit', tag }) }} onDelete={(tag) => { setTagManagerOpen(false); setDeleteTagTarget(tag) }} onTogglePin={(tag) => runMutation(() => bookmarkRepository.setTagPinned(tag.id, !tag.pinned), tag.pinned ? '已取消置顶标签。' : '标签已置顶。')} />}
@@ -392,17 +392,6 @@ function EmptyState({ searching, query, onClear, onAddCurrent, onAddManual }: { 
     return <div className="empty-state empty-state--search"><span className="empty-state__mark"><Icon name="search" size={23} /></span><h3>没有找到“{query}”</h3><p>试试其他关键词，或调整标签筛选。</p><button className="button button--quiet" type="button" onClick={onClear}>清除搜索</button></div>
   }
   return <div className="empty-state"><span className="empty-state__mark"><Icon name="link" size={23} /></span><h3>这里还没有链接</h3><p>添加常用网站，再用标签把它们灵活整理好。</p><div className="empty-state__actions">{onAddCurrent && <button className="button button--ink" type="button" onClick={onAddCurrent}><Icon name="bookmark-add" size={16} />收藏当前页</button>}<button className="button button--quiet" type="button" onClick={onAddManual}><Icon name="add" size={16} />手动添加</button></div></div>
-}
-
-function BookmarkFormModal({ mode, initial, tags, onClose, onSave, onRequestDelete }: { mode: 'create' | 'edit'; initial: BookmarkDraft; tags: Tag[]; onClose: () => void; onSave: (draft: BookmarkDraft) => Promise<void>; onRequestDelete?: () => void }) {
-  const [draft, setDraft] = useState<BookmarkDraft>(initial)
-  const [formError, setFormError] = useState<string>()
-  const [saving, setSaving] = useState(false)
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setSaving(true); setFormError(undefined)
-    try { await onSave(draft); onClose() } catch (caught) { setFormError(errorMessage(caught)) } finally { setSaving(false) }
-  }
-  return <Modal title={mode === 'create' ? '添加网站' : '编辑网站'} onClose={onClose}><form className="form" onSubmit={(event) => void submit(event)}><div className="form__body"><label className="field"><span>网站名称</span><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="留空时使用域名" maxLength={80} autoFocus /></label><label className="field"><span>网址</span><input type="text" inputMode="url" value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} placeholder="https://example.com" maxLength={2048} required /></label><div className="field"><span>标签</span><TagInput tags={tags} value={draft} onChange={(tagsValue) => setDraft({ ...draft, ...tagsValue })} /></div>{formError && <p className="form__error">{formError}</p>}</div><footer className="form__footer">{onRequestDelete ? <button className="button button--danger" type="button" onClick={onRequestDelete}><Icon name="trash" size={16} />删除</button> : <span />}{<div className="form__actions"><button className="button button--quiet" type="button" onClick={onClose}>取消</button><button className="button button--ink" type="submit" disabled={saving}>{saving ? '保存中…' : mode === 'create' ? '添加网站' : '保存修改'}</button></div>}</footer></form></Modal>
 }
 
 function TagFormModal({ mode, initialName, onClose, onSave }: { mode: 'create' | 'edit'; initialName: string; onClose: () => void; onSave: (name: string) => Promise<void> }) {

@@ -1,3 +1,4 @@
+import { getAiPermissionDomain } from '../ai-tags/ai-tags'
 import { useEffect, useState } from 'react'
 import { getSameTabSettings } from '@linkdeck/same-tab-navigation/preferences'
 import { isXBookmarkEnabled } from '../x-bookmark/preferences'
@@ -280,10 +281,12 @@ export function SiteBookmarkSettingsPanel() {
       const sameTabDomains = await getSameTabSettings()
         .then((settings) => settings.enabled ? settings.sites.map(({ domain }) => domain) : [])
         .catch(() => undefined)
+      const aiDomain = await getAiPermissionDomain()
       const unused = origins.filter((origin) => {
         const grantedDomain = normalizeSiteDomain(origin.replace('://*.', '://'))
         if (!grantedDomain || !overlaps(grantedDomain, rule.domain)) return false
         if (rules.some((item) => overlaps(item.domain, grantedDomain))) return false
+        if (aiDomain && overlaps(aiDomain, grantedDomain)) return false
         if (xActive && overlaps(grantedDomain, 'x.com')) return false
         if (sameTabDomains === undefined || sameTabDomains.some((domain) => overlaps(domain, grantedDomain))) return false
         return !required.some((requiredOrigin) => {
