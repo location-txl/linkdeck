@@ -29,6 +29,7 @@ import {
   type SearchEngineId,
   type SearchSuggestion,
 } from './types'
+import { wallpaperCredit, wallpaperImageUrl } from './wallpaperSources'
 
 export type NewTabPageProps = {
   syncStatus?: ReactNode
@@ -306,11 +307,14 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const showDropdown = dropdownOpen && suggestions.length > 0
   const displayedBing = background.kind === 'fixed-bing' ? background.wallpaper
     : background.kind === 'bing' ? bingWallpaper : null
-  const imageUrl = background.kind === 'custom' ? background.imageDataUrl : displayedBing?.imageUrl
-  const backgroundAttr = background.kind === 'custom' ? 'custom' : displayedBing ? 'bing'
+  const sourceWallpaper = background.kind === 'fixed-wallpaper' ? background.wallpaper : null
+  const imageUrl = background.kind === 'custom' ? background.imageDataUrl
+    : sourceWallpaper ? wallpaperImageUrl(sourceWallpaper) : displayedBing?.imageUrl
+  const backgroundAttr = background.kind === 'custom' || sourceWallpaper ? 'custom' : displayedBing ? 'bing'
     : background.kind === 'preset' ? background.preset : DEFAULT_NEW_TAB_BACKGROUND.preset
   const backgroundStyle = imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined
-  const bingCaption = displayedBing?.copyright || displayedBing?.title
+  const credit = sourceWallpaper ? wallpaperCredit(sourceWallpaper)
+    : { label: displayedBing?.copyright || displayedBing?.title, url: displayedBing?.copyrightLink }
 
   return (
     <main className="newtab" data-bg={backgroundAttr} style={backgroundStyle}>
@@ -570,20 +574,20 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
           <Icon name="globe" size={12} />
           <span>网站图标会从 favicon.im 获取</span>
         </span>
-        {bingCaption && (
+        {credit.label && (
           <>
             <span className="newtab-footer__sep" aria-hidden="true">·</span>
-            {displayedBing?.copyrightLink ? (
+            {credit.url ? (
               <a
                 className="newtab-footer__link"
-                href={displayedBing.copyrightLink}
+                href={credit.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                {bingCaption}
+                {credit.label}
               </a>
             ) : (
-              <span className="newtab-footer__item">{bingCaption}</span>
+              <span className="newtab-footer__item">{credit.label}</span>
             )}
           </>
         )}

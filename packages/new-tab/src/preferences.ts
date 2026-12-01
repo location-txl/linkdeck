@@ -1,5 +1,6 @@
 import { normalizeBingWallpaper } from './bingWallpaper'
 import { UserFacingError } from '@linkdeck/shared'
+import { normalizeSourceWallpaper } from './wallpaperSources'
 import {
   ALLOWED_WALLPAPER_TYPES,
   BACKGROUND_PRESETS,
@@ -45,6 +46,10 @@ export function normalizeNewTabBackground(value: unknown): NewTabBackground {
   if (candidate.kind === 'fixed-bing') {
     const wallpaper = normalizeBingWallpaper(candidate.wallpaper)
     if (wallpaper) return { kind: 'fixed-bing', wallpaper }
+  }
+  if (candidate.kind === 'fixed-wallpaper') {
+    const wallpaper = normalizeSourceWallpaper(candidate.wallpaper)
+    if (wallpaper) return { kind: 'fixed-wallpaper', wallpaper }
   }
   if (candidate.kind === 'bing') {
     return { kind: 'bing' }

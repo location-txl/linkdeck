@@ -3,6 +3,8 @@ import { Icon } from '@linkdeck/ui/icon'
 import { Modal } from '@linkdeck/ui/modal'
 import { favoriteId, openWallpaperFavorites, photoSource, type WallpaperPhoto } from './wallpaperFavorites'
 import { readWallpaperFile } from './preferences'
+import { WallpaperPicker } from './WallpaperPicker'
+import { wallpaperCredit } from './wallpaperSources'
 import {
   BACKGROUND_PRESETS,
   DEFAULT_NEW_TAB_BACKGROUND,
@@ -26,7 +28,7 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
   const [favorites, setFavorites] = useState<{ id: string; photo: WallpaperPhoto }[]>([])
   const currentPhoto: WallpaperPhoto | null = background.kind === 'bing' && bingWallpaper
     ? { kind: 'fixed-bing', wallpaper: bingWallpaper }
-    : background.kind === 'custom' || background.kind === 'fixed-bing' ? background : null
+    : background.kind === 'custom' || background.kind === 'fixed-bing' || background.kind === 'fixed-wallpaper' ? background : null
   const saved = currentPhoto && favorites.some(({ photo }) => photoSource(photo) === photoSource(currentPhoto))
 
   useEffect(() => {
@@ -177,6 +179,12 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
           <p className="bg-modal__note">启用后每日自动从 www.bing.com 获取当日壁纸，缓存仅保存在当前浏览器本地，不会同步。</p>
         </section>
 
+        <WallpaperPicker
+          selected={background.kind === 'fixed-wallpaper' ? background.wallpaper : undefined}
+          disabled={busy}
+          onSelect={(wallpaper) => apply({ kind: 'fixed-wallpaper', wallpaper })}
+        />
+
         <section className="bg-modal__section" aria-label="自定义本地壁纸">
           <h3>自定义本地壁纸</h3>
           <input
@@ -225,7 +233,9 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
             </button>
           )}
           {favorites.map(({ id, photo }, index) => {
-            const title = photo.kind === 'custom' ? `本地壁纸 ${index + 1}` : photo.wallpaper.title || photo.wallpaper.date
+            const title = photo.kind === 'custom' ? `本地壁纸 ${index + 1}`
+              : photo.kind === 'fixed-wallpaper' ? wallpaperCredit(photo.wallpaper).title
+                : photo.wallpaper.title || photo.wallpaper.date
             const selected = background.kind === photo.kind && currentPhoto && photoSource(currentPhoto) === photoSource(photo)
             return (
               <div className="bg-modal__upload-row" key={id}>
@@ -240,7 +250,7 @@ export function BackgroundModal({ background, bingWallpaper, onSelect, onRefresh
               </div>
             )
           })}
-          {!favorites.length && <p className="bg-modal__note">使用 Bing 或本地图片作为背景时，可以在这里收藏当前壁纸。</p>}
+          {!favorites.length && <p className="bg-modal__note">选用图片背景后，可以在这里收藏当前壁纸。</p>}
         </section>
 
         {error && <p className="form__error" role="alert">{error}</p>}

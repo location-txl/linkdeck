@@ -876,6 +876,54 @@ html[data-view="newtab"] .modal--wide {
   gap: 8px;
 }
 
+.bg-modal__source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bg-modal__source-actions a {
+  color: inherit;
+  font-size: 12px;
+}
+
+.bg-modal__wallpapers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bg-modal__wallpaper {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 3px 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bg-modal__wallpaper[aria-pressed="true"],
+.bg-modal__wallpaper:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.bg-modal__wallpaper:disabled {
+  cursor: default;
+}
+
+.bg-modal__wallpaper img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
 .bg-modal__preview-wrap {
   overflow: hidden;
   max-height: 120px;
