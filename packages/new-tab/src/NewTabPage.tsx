@@ -12,6 +12,7 @@ import {
   subscribeBingWallpaper,
 } from './bingWallpaper'
 import { PinPickerModal } from './PinPickerModal'
+import { SearchEngineModal } from './SearchEngineModal'
 import {
   getNewTabBackground,
   getSearchEngine,
@@ -25,8 +26,10 @@ import {
   DEFAULT_NEW_TAB_BACKGROUND,
   SEARCH_ENGINES,
   type BingWallpaper,
+  type CustomSearchEngine,
   type NewTabBackground,
   type SearchEngineId,
+  type SearchEnginePreference,
   type SearchSuggestion,
 } from './types'
 import { loadWallhavenImage, wallpaperCredit, wallpaperImageUrl } from './wallpaperSources'
@@ -54,7 +57,7 @@ function shortcutHint(): string {
 /** LinkDeck 新标签页：极简居中混合搜索与固定收藏快捷网格。 */
 export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTabPageProps) {
   const [snapshot, setSnapshot] = useState<CollectionSnapshot | null>(null)
-  const [engine, setEngineState] = useState<SearchEngineId>('browser')
+  const [enginePreference, setEnginePreference] = useState<SearchEnginePreference>()
   const [background, setBackgroundState] = useState<NewTabBackground>(DEFAULT_NEW_TAB_BACKGROUND)
   const [bingWallpaper, setBingWallpaper] = useState<BingWallpaper | null>(null)
   const [bingRefreshing, setBingRefreshing] = useState(false)
@@ -71,10 +74,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const [backgroundPicker, setBackgroundPicker] = useState<AbortController | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [engineSettingsOpen, setEngineSettingsOpen] = useState(false)
+  const [switchingEngine, setSwitchingEngine] = useState(false)
   const [error, setError] = useState<string>()
 
   const searchBoxRef = useRef<HTMLDivElement>(null)
+  const engineSelectRef = useRef<HTMLSelectElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const customEngines = typeof enginePreference === 'object' ? enginePreference.customEngines : []
+  const selected = typeof enginePreference === 'object' ? enginePreference.selected : enginePreference ?? 'browser'
+  const engine = customEngines.find(({ id }) => id === selected)
+    ?? (selected.startsWith('custom:') ? 'browser' : selected as SearchEngineId)
   const sourceWallpaper = background.kind === 'fixed-wallpaper' ? background.wallpaper : null
   const wallhavenUrl = sourceWallpaper?.source === 'wallhaven' ? wallpaperImageUrl(sourceWallpaper) : undefined
 
@@ -82,15 +92,13 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     let alive = true
     const initialize = async () => {
       try {
-        const [loadedSnapshot, savedEngine, savedBackground, cachedBing] = await Promise.all([
+        const [loadedSnapshot, savedBackground, cachedBing] = await Promise.all([
           bookmarkRepository.load(),
-          getSearchEngine(),
           getNewTabBackground(),
           getCachedBingWallpaper(),
         ])
         if (!alive) return
         setSnapshot(loadedSnapshot)
-        setEngineState(savedEngine)
         setBackgroundState(savedBackground)
         setBingWallpaper(cachedBing)
       } catch (caught) {
@@ -98,6 +106,10 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       }
     }
     void initialize()
+    void getSearchEngine().then(
+      (savedEngine) => { if (alive) setEnginePreference((current) => current ?? savedEngine) },
+      (caught: unknown) => { if (alive) setError(errorMessage(caught)) },
+    )
 
     const unsubscribeBookmarks = bookmarkRepository.subscribe(
       (next) => {
@@ -108,7 +120,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       },
     )
     const unsubscribeEngine = subscribeSearchEngine((next) => {
-      if (alive) setEngineState(next)
+      if (alive) setEnginePreference(next)
     })
     const unsubscribeBackground = subscribeNewTabBackground((next) => {
       if (alive) setBackgroundState(next)
@@ -153,9 +165,9 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
   }, [wallhavenUrl, wallhavenImage?.url])
 
   useEffect(() => {
-    if (composing) return
+    if (composing || enginePreference === undefined) return
     const trimmed = query.trim()
-    if (!trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed)) {
+    if (typeof engine !== 'string' || !trimmed || trimmed.startsWith('#') || resolveDirectUrl(trimmed)) {
       setRemoteResult(null)
       return
     }
@@ -171,10 +183,10 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [composing, engine, query])
+  }, [composing, engine, enginePreference, query])
 
   const suggestions = useMemo(() => {
-    if (!snapshot) return []
+    if (!snapshot || enginePreference === undefined) return []
     return buildSuggestions({
       query,
       engine,
@@ -184,7 +196,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
         ? remoteResult.items
         : undefined,
     })
-  }, [engine, query, remoteResult, snapshot])
+  }, [engine, enginePreference, query, remoteResult, snapshot])
   const activeIndex = Math.max(0, suggestions.findIndex((item) => item.id === activeSuggestionId))
 
   useEffect(() => {
@@ -198,6 +210,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       }
     }
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (engineSettingsOpen) return
       const hasModalOpen = pinPickerOpen || backgroundPicker || settingsOpen
       if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k') {
         event.preventDefault()
@@ -218,7 +231,7 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
       window.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [backgroundPicker, pinPickerOpen, query, settingsOpen])
+  }, [backgroundPicker, engineSettingsOpen, pinPickerOpen, query, settingsOpen])
 
   const tagNames = useMemo(
     () => new Map(snapshot?.meta.tags.map((tag) => [tag.id, tag.name])),
@@ -250,9 +263,44 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
     }
   }, [])
 
-  const handleEngineChange = (next: SearchEngineId) => {
-    setEngineState(next)
-    void setSearchEngine(next).catch((caught) => setError(errorMessage(caught)))
+  const saveEnginePreference = async (next: SearchEnginePreference) => {
+    await setSearchEngine(next)
+    setEnginePreference(next)
+  }
+
+  const handleEngineChange = async (next: string) => {
+    if (next === 'manage') {
+      setDropdownOpen(false)
+      setEngineSettingsOpen(true)
+      return
+    }
+    setSwitchingEngine(true)
+    setError(undefined)
+    try {
+      await saveEnginePreference(customEngines.length
+        ? { selected: next as typeof selected, customEngines }
+        : next as SearchEngineId)
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setSwitchingEngine(false)
+    }
+  }
+
+  const saveCustomEngine = async (next: CustomSearchEngine) => {
+    const existing = customEngines.some(({ id }) => id === next.id)
+    await saveEnginePreference({
+      selected: existing ? selected : next.id,
+      customEngines: existing ? customEngines.map((item) => item.id === next.id ? next : item) : [...customEngines, next],
+    })
+  }
+
+  const removeCustomEngine = async (id: CustomSearchEngine['id']) => {
+    const remaining = customEngines.filter((item) => item.id !== id)
+    const next = selected === id ? 'browser' : selected
+    await saveEnginePreference(remaining.length
+      ? { selected: next, customEngines: remaining }
+      : typeof engine === 'string' ? engine : 'browser')
   }
 
   const handleBackgroundChange = async (next: NewTabBackground, signal: AbortSignal) => {
@@ -410,13 +458,19 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
             <label className="newtab-engine">
               <Icon name="search" size={15} className="newtab-engine__icon" />
               <select
+                ref={engineSelectRef}
                 aria-label="搜索引擎"
-                value={engine}
-                onChange={(event) => handleEngineChange(event.target.value as SearchEngineId)}
+                value={selected}
+                disabled={switchingEngine || enginePreference === undefined}
+                onChange={(event) => void handleEngineChange(event.target.value)}
               >
                 {SEARCH_ENGINES.map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
+                {customEngines.map(({ id, label }) => (
+                  <option key={id} value={id}>{label}</option>
+                ))}
+                <option value="manage">管理自定义搜索引擎…</option>
               </select>
             </label>
             <input
@@ -657,6 +711,17 @@ export function NewTabPage({ syncStatus, onOpenManager, renderSettings }: NewTab
         />
       )}
       {settingsOpen && renderSettings({ onClose: () => setSettingsOpen(false) })}
+      {engineSettingsOpen && (
+        <SearchEngineModal
+          engines={customEngines}
+          onSave={saveCustomEngine}
+          onRemove={removeCustomEngine}
+          onClose={() => {
+            setEngineSettingsOpen(false)
+            engineSelectRef.current?.focus()
+          }}
+        />
+      )}
     </main>
   )
 }

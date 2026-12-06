@@ -153,6 +153,25 @@ describe('GitHubSyncService', () => {
     expect(writes).toHaveLength(1)
   })
 
+  it('syncs custom engines together with the selected engine', async () => {
+    await bind()
+    const engine = 'linkdeck:new-tab:search-engine'
+    const custom = {
+      selected: 'custom:wiki',
+      customEngines: [{ id: 'custom:wiki', label: '维基百科', urlTemplate: 'https://example.com/?search=%s' }],
+    }
+    await chrome.storage.local.set({ [engine]: custom })
+    expect(await sync()).toMatchObject({ state: { status: 'synced' } })
+    expect(JSON.parse(Buffer.from(settingsFile!.content, 'base64').toString('utf8')).settings[engine]).toEqual(custom)
+
+    // A newly upgraded device with only a built-in engine still reads the shared configuration.
+    const legacy = { ...getStored() }
+    delete legacy.settingsBaseline
+    await chrome.storage.local.set({ [GITHUB_SYNC_STORAGE_KEY]: legacy, [engine]: 'bing' })
+    expect(await sync()).toMatchObject({ state: { status: 'synced' } })
+    expect(await chrome.storage.local.get(engine)).toEqual({ [engine]: custom })
+  })
+
   it('keeps bookmark progress if the settings file is unreadable and retries settings after repair', async () => {
     await bind()
     await addBookmark('新增收藏')

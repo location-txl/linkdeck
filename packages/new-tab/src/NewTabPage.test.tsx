@@ -5,7 +5,8 @@ import { bookmarkRepository } from '@linkdeck/bookmarks/repository'
 import { installChromeMock, permissionsRequest, searchQuery, tabsCreate, tabsUpdate } from '@linkdeck/test-utils'
 import { BING_WALLPAPER_API_URL, buildBingWallpaperApiUrl } from './bingWallpaper'
 import { NewTabPage } from './NewTabPage'
-import { getNewTabBackground, getSearchEngine, setNewTabBackground } from './preferences'
+import { getNewTabBackground, getSearchEngine, setNewTabBackground, setSearchEngine } from './preferences'
+import * as preferences from './preferences'
 import { WALLHAVEN_API_URL } from './wallpaperSources'
 
 const wallhavenPhoto = {
@@ -192,6 +193,99 @@ describe('NewTabPage', () => {
     await user.click(suggestionButton)
 
     expect(tabsUpdate).toHaveBeenCalledWith({ url: 'https://www.google.com/search?q=vite%20config' })
+  })
+
+  it('manages custom search engines and searches with the saved template', async () => {
+    await seedBookmarks()
+    const user = userEvent.setup()
+    const { unmount } = renderNewTabPage()
+    const engineSelector = () => screen.getByRole('combobox', { name: '搜索引擎' })
+    await screen.findByRole('list')
+    await user.selectOptions(engineSelector(), 'manage')
+    const dialog = within(screen.getByRole('dialog', { name: '管理自定义搜索引擎' }))
+    const name = dialog.getByRole('textbox', { name: '引擎名称' })
+    const url = dialog.getByRole('textbox', { name: '搜索网址' })
+    const add = dialog.getByRole('button', { name: '添加引擎' })
+    await user.type(name, '百科')
+    await user.type(url, 'https://example.com/search')
+    await user.click(add)
+    expect(dialog.getByRole('alert')).toHaveTextContent('包含 %s')
+    expect(await getSearchEngine()).toBe('browser')
+
+    await user.type(url, '?q=%s')
+    await user.click(add)
+    await waitFor(() => expect(engineSelector()).toHaveDisplayValue('百科'))
+    await user.click(dialog.getByRole('button', { name: '编辑 百科' }))
+    await user.clear(name)
+    await user.type(name, '维基百科')
+    await user.click(dialog.getByRole('button', { name: '保存修改' }))
+    await waitFor(() => expect(engineSelector()).toHaveDisplayValue('维基百科'))
+    await user.click(dialog.getByRole('button', { name: '关闭' }))
+    unmount()
+    renderNewTabPage()
+    await waitFor(() => expect(engineSelector()).toHaveDisplayValue('维基百科'))
+
+    const search = screen.getByRole('combobox', { name: '搜索网页或收藏' })
+    await user.type(search, 'git')
+    expect(within(screen.getByRole('listbox')).getByText('GitHub')).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: '中文 & Git' } })
+    await user.keyboard('{Enter}')
+    const destination = 'https://example.com/search?q=%E4%B8%AD%E6%96%87%20%26%20Git'
+    expect(tabsUpdate).toHaveBeenCalledWith({ url: destination })
+    fireEvent.keyDown(search, { key: 'Enter', ctrlKey: true })
+    expect(tabsCreate).toHaveBeenCalledWith({ url: destination, active: false })
+    expect(fetch).not.toHaveBeenCalled()
+
+    await user.selectOptions(engineSelector(), 'manage')
+    await user.click(screen.getByRole('button', { name: '删除 维基百科' }))
+    await waitFor(() => expect(engineSelector()).toHaveDisplayValue('默认引擎'))
+    expect(await getSearchEngine()).toBe('browser')
+  })
+
+  it('waits for the saved engine before suggesting or submitting a search', async () => {
+    await seedBookmarks()
+    await setSearchEngine({
+      selected: 'custom:wiki',
+      customEngines: [{ id: 'custom:wiki', label: '维基百科', urlTemplate: 'https://example.com/?q=%s' }],
+    })
+    const saved = await getSearchEngine()
+    let finishRead!: () => void
+    const engineRead = new Promise<void>((resolve) => { finishRead = resolve })
+    vi.spyOn(preferences, 'getSearchEngine').mockImplementationOnce(async () => {
+      await engineRead
+      return saved
+    })
+    renderNewTabPage()
+    const search = screen.getByRole('combobox', { name: '搜索网页或收藏' })
+    fireEvent.change(search, { target: { value: 'git' } })
+    await screen.findByRole('list')
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 180)) })
+
+    expect(screen.getByRole('combobox', { name: '搜索引擎' })).toBeDisabled()
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(searchQuery).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+
+    await act(async () => { finishRead() })
+    expect(screen.getByText('使用 维基百科 搜索 “git”')).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not recreate a custom engine deleted while its editor is open', async () => {
+    await setSearchEngine({
+      selected: 'custom:wiki',
+      customEngines: [{ id: 'custom:wiki', label: '维基百科', urlTemplate: 'https://example.com/?q=%s' }],
+    })
+    const user = userEvent.setup()
+    renderNewTabPage()
+    const selector = screen.getByRole('combobox', { name: '搜索引擎' })
+    await waitFor(() => expect(selector).toHaveDisplayValue('维基百科'))
+    await user.selectOptions(selector, 'manage')
+    await user.click(screen.getByRole('button', { name: '编辑 维基百科' }))
+    await act(async () => { await setSearchEngine('browser') })
+    await user.click(screen.getByRole('button', { name: '保存修改' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('此引擎已删除')
+    expect(await getSearchEngine()).toBe('browser')
   })
 
   it('applies both wallpaper sources and requests Wallhaven only after user approval', async () => {

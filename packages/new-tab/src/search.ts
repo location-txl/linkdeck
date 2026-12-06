@@ -1,7 +1,7 @@
 import type { Bookmark, Tag } from '@linkdeck/bookmarks'
 import { normalizeUrl } from '@linkdeck/shared'
 import { openBookmark } from '@linkdeck/shared/browser'
-import { SEARCH_ENGINES, type SearchEngineId, type SearchSuggestion } from './types'
+import { SEARCH_ENGINES, type SearchEngine, type SearchEngineId, type SearchSuggestion } from './types'
 
 const MAX_BOOKMARK_SUGGESTIONS = 6
 const MAX_REMOTE_SUGGESTIONS = 6
@@ -97,7 +97,7 @@ export function buildSuggestions({
   remoteSuggestions = [],
 }: {
   query: string
-  engine: SearchEngineId
+  engine: SearchEngine
   bookmarks: Bookmark[]
   tags: Tag[]
   remoteSuggestions?: string[]
@@ -112,7 +112,7 @@ export function buildSuggestions({
   }))
   const webSearch: SearchSuggestion = {
     kind: 'web-search',
-    id: `web-search:${engine}`,
+    id: `web-search:${typeof engine === 'string' ? engine : engine.id}`,
     query: trimmed,
     engine,
   }
@@ -127,6 +127,8 @@ export function buildSuggestions({
       ...bookmarkItems,
     ]
   }
+
+  if (typeof engine !== 'string') return [webSearch, ...bookmarkItems]
 
   const seen = new Set<string>([trimmed.toLocaleLowerCase()])
   const remoteItems: SearchSuggestion[] = []
@@ -147,12 +149,14 @@ export function buildSuggestions({
   return [webSearch, ...remoteItems, ...bookmarkItems]
 }
 
-export function engineLabel(engine: SearchEngineId): string {
+export function engineLabel(engine: SearchEngine): string {
+  if (typeof engine !== 'string') return engine.label
   return SEARCH_ENGINES.find((item) => item.id === engine)?.label ?? '默认引擎'
 }
 
-export function buildSearchUrl(engine: Exclude<SearchEngineId, 'browser'>, query: string): string {
+export function buildSearchUrl(engine: Exclude<SearchEngine, 'browser'>, query: string): string {
   const encoded = encodeURIComponent(query)
+  if (typeof engine !== 'string') return engine.urlTemplate.replaceAll('%s', encoded)
   switch (engine) {
     case 'google':
       return `https://www.google.com/search?q=${encoded}`
@@ -228,7 +232,7 @@ export async function openDestinationUrl(url: string, background = false): Promi
 }
 
 /** 执行网页搜索；`browser` 模式使用浏览器默认搜索引擎。 */
-export async function runWebSearch(query: string, engine: SearchEngineId, background = false): Promise<void> {
+export async function runWebSearch(query: string, engine: SearchEngine, background = false): Promise<void> {
   if (engine === 'browser' && typeof chrome !== 'undefined' && chrome.search?.query) {
     if (background) {
       const { id: tabId } = await chrome.tabs.create({ active: false, url: 'about:blank' })

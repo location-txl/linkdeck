@@ -2,6 +2,19 @@ import type { Bookmark } from '@linkdeck/bookmarks'
 
 export type SearchEngineId = 'browser' | 'google' | 'bing' | 'baidu' | 'duckduckgo'
 
+export type CustomSearchEngine = {
+  id: `custom:${string}`
+  label: string
+  urlTemplate: string
+}
+
+export type SearchEngine = SearchEngineId | CustomSearchEngine
+
+export type SearchEnginePreference = SearchEngineId | {
+  selected: SearchEngineId | CustomSearchEngine['id']
+  customEngines: CustomSearchEngine[]
+}
+
 export type SearchEngineOption = {
   id: SearchEngineId
   label: string
@@ -75,6 +88,6 @@ export const STORAGE_KEYS = {
 
 export type SearchSuggestion =
   | { kind: 'url'; id: string; url: string; display: string }
-  | { kind: 'web-search'; id: string; query: string; engine: SearchEngineId }
+  | { kind: 'web-search'; id: string; query: string; engine: SearchEngine }
   | { kind: 'web-suggestion'; id: string; query: string; engine: SearchEngineId }
   | { kind: 'bookmark'; id: string; bookmark: Bookmark }
