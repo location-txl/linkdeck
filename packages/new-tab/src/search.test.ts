@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Bookmark, Tag } from '@linkdeck/bookmarks'
 import { installChromeMock, searchQuery, tabsCreate, tabsRemove, tabsUpdate } from '@linkdeck/test-utils'
+import { normalizeCustomSearchEngine, normalizeSearchEngine } from './preferences'
 import {
   buildSearchUrl,
   buildSuggestUrl,
@@ -139,6 +140,25 @@ describe('new-tab search helpers', () => {
 
     await openDestinationUrl('https://github.com/', true)
     expect(tabsCreate).toHaveBeenCalledWith({ url: 'https://github.com/', active: false })
+  })
+
+  it('validates custom templates from settings and keeps the destination host fixed', () => {
+    const valid = { id: 'custom:wiki', label: 'Wiki', urlTemplate: 'https://example.com/find/%s?q=%s#%s' } as const
+    for (const urlTemplate of [
+      'javascript:alert(%s)',
+      'https://example.com/',
+      'https://%s.example.com/search',
+      'https://user:%s@example.com/search',
+      'https:///search?q=%s',
+    ]) {
+      expect(normalizeCustomSearchEngine({ ...valid, urlTemplate })).toBeUndefined()
+    }
+    expect(buildSearchUrl(valid, '//other.example?q=a&b')).toBe(
+      'https://example.com/find/%2F%2Fother.example%3Fq%3Da%26b?q=%2F%2Fother.example%3Fq%3Da%26b#%2F%2Fother.example%3Fq%3Da%26b',
+    )
+    expect(normalizeSearchEngine({ selected: 'custom:missing', customEngines: [valid] })).toEqual({
+      selected: 'browser', customEngines: [valid],
+    })
   })
 
   it('closes the empty background tab when the default search fails', async () => {

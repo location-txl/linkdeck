@@ -250,6 +250,7 @@
 }
 
 .newtab-engine select {
+  max-width: clamp(84px, 24vw, 146px);
   padding-right: 2px;
   border: 0;
   outline: 0;
@@ -262,6 +263,32 @@
 
 .newtab-engine select:focus-visible {
   outline: 0;
+}
+
+.custom-engines {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.custom-engines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.custom-engines li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.custom-engines__hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
 }
 
 .newtab-search__input {

@@ -9,8 +9,10 @@ import {
   SEARCH_ENGINES,
   STORAGE_KEYS,
   type BackgroundPreset,
+  type CustomSearchEngine,
   type NewTabBackground,
   type SearchEngineId,
+  type SearchEnginePreference,
 } from './types'
 
 const VALID_ENGINES = new Set<string>(SEARCH_ENGINES.map((item) => item.id))
@@ -30,8 +32,39 @@ function parseStoredJson(value: string | null): unknown {
   }
 }
 
-export function normalizeSearchEngine(value: unknown): SearchEngineId {
-  return typeof value === 'string' && VALID_ENGINES.has(value) ? (value as SearchEngineId) : 'browser'
+export function normalizeCustomSearchEngine(value: unknown): CustomSearchEngine | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { id, label, urlTemplate } = value as Partial<CustomSearchEngine>
+  if (typeof id !== 'string' || !id.startsWith('custom:') || id === 'custom:') return undefined
+  if (typeof label !== 'string' || !label.trim() || typeof urlTemplate !== 'string') return undefined
+
+  const template = urlTemplate.trim()
+  // The query can fill the path, query string, or fragment, while the server stays fixed.
+  if (!/^https?:\/\/[^/?#\\]+[/?#]/i.test(template) || !template.includes('%s') || /\s|\\/.test(template)) return undefined
+  if (!URL.canParse(template)) return undefined
+  const url = new URL(template)
+  if (url.username || url.password) return undefined
+
+  return { id, label: label.trim(), urlTemplate: template }
+}
+
+export function normalizeSearchEngine(value: unknown): SearchEnginePreference {
+  if (typeof value === 'string' && VALID_ENGINES.has(value)) return value as SearchEngineId
+  if (!value || typeof value !== 'object') return 'browser'
+  const { selected, customEngines } = value as { selected?: unknown; customEngines?: unknown }
+  const engines = new Map<CustomSearchEngine['id'], CustomSearchEngine>()
+  if (Array.isArray(customEngines)) {
+    for (const item of customEngines) {
+      const engine = normalizeCustomSearchEngine(item)
+      if (engine) engines.set(engine.id, engine)
+    }
+  }
+  const builtin = typeof selected === 'string' && VALID_ENGINES.has(selected) ? selected as SearchEngineId : 'browser'
+  if (!engines.size) return builtin
+  return {
+    selected: engines.get(selected as CustomSearchEngine['id'])?.id ?? builtin,
+    customEngines: [...engines.values()],
+  }
 }
 
 export function normalizeNewTabBackground(value: unknown): NewTabBackground {
@@ -58,25 +91,26 @@ export function normalizeNewTabBackground(value: unknown): NewTabBackground {
 }
 
 /** 读取新标签页搜索引擎偏好。 */
-export async function getSearchEngine(): Promise<SearchEngineId> {
+export async function getSearchEngine(): Promise<SearchEnginePreference> {
   if (hasChromeLocalStorage()) {
     const values = await chrome.storage.local.get(STORAGE_KEYS.searchEngine)
     return normalizeSearchEngine(values[STORAGE_KEYS.searchEngine])
   }
-  return normalizeSearchEngine(window.localStorage.getItem(STORAGE_KEYS.searchEngine))
+  const stored = window.localStorage.getItem(STORAGE_KEYS.searchEngine)
+  return normalizeSearchEngine(stored?.startsWith('{') ? parseStoredJson(stored) : stored)
 }
 
 /** 保存新标签页搜索引擎偏好。 */
-export async function setSearchEngine(engine: SearchEngineId): Promise<void> {
+export async function setSearchEngine(engine: SearchEnginePreference): Promise<void> {
   const normalized = normalizeSearchEngine(engine)
   if (hasChromeLocalStorage()) {
     await chrome.storage.local.set({ [STORAGE_KEYS.searchEngine]: normalized })
     return
   }
-  window.localStorage.setItem(STORAGE_KEYS.searchEngine, normalized)
+  window.localStorage.setItem(STORAGE_KEYS.searchEngine, typeof normalized === 'string' ? normalized : JSON.stringify(normalized))
 }
 
-export function subscribeSearchEngine(onChange: (engine: SearchEngineId) => void): () => void {
+export function subscribeSearchEngine(onChange: (engine: SearchEnginePreference) => void): () => void {
   if (!hasChromeLocalStorage() || !chrome.storage.onChanged) return () => undefined
   const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
     if (areaName !== 'local' || !(STORAGE_KEYS.searchEngine in changes)) return
