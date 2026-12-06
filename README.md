@@ -43,9 +43,9 @@ GitHub Actions 使用 Node.js 24 和 `package.json` 声明的 pnpm 版本，在 
 
 ## 打包商店版本
 
-运行 `pnpm package`。产物为 `release/linkdeck-v1.1.0.zip`，压缩包根目录直接包含 `manifest.json`。
+运行 `pnpm package`。产物为 `release/linkdeck-v<版本号>.zip`，压缩包根目录直接包含 `manifest.json`。
 
-如需使用根目录的 `dist.pem` 生成 CRX3，运行 `pnpm package:crx`。产物为 `release/linkdeck-v1.1.0.crx`；`dist.pem` 仅用于签名，已被 `.gitignore` 忽略，不能提交到仓库。
+如需使用根目录的 `dist.pem` 生成 CRX3，运行 `pnpm package:crx`。产物为 `release/linkdeck-v<版本号>.crx`；`dist.pem` 仅用于签名，已被 `.gitignore` 忽略，不能提交到仓库。
 
 ## 数据和隐私
 
